@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kana_trainer.settings import AppSettings, SettingsStore, clamp_font_size, window_geometry
+from kana_trainer.settings import AppSettings, SettingsStore, clamp_font_size, settings_from_data, settings_to_data, window_geometry
 
 
 class SettingsTests(unittest.TestCase):
@@ -65,6 +65,20 @@ class SettingsTests(unittest.TestCase):
         self.assertEqual(clamp_font_size(5), 12)
         self.assertEqual(clamp_font_size(50), 50)
         self.assertEqual(clamp_font_size(100), 72)
+
+    def test_settings_from_data_sanitizes_invalid_values(self):
+        settings = settings_from_data({"font_size": "bad", "window_width": 10, "window_height": 20})
+
+        self.assertEqual(settings.font_size, 24)
+        self.assertEqual(settings.window_width, 680)
+        self.assertEqual(settings.window_height, 460)
+
+    def test_settings_to_data_clamps_saved_values(self):
+        data = settings_to_data(AppSettings(font_size=100, window_width=10, window_height=20))
+
+        self.assertEqual(data["font_size"], 72)
+        self.assertEqual(data["window_width"], 680)
+        self.assertEqual(data["window_height"], 460)
 
 
 if __name__ == "__main__":

@@ -62,6 +62,42 @@ def window_geometry(settings: AppSettings) -> str:
     return f"{width}x{height}"
 
 
+def settings_from_data(data: object) -> AppSettings:
+    if not isinstance(data, dict):
+        return AppSettings()
+    try:
+        font_size = int(data.get("font_size", DEFAULT_FONT_SIZE))
+    except (TypeError, ValueError):
+        font_size = DEFAULT_FONT_SIZE
+    try:
+        window_width = int(data.get("window_width", DEFAULT_WINDOW_WIDTH))
+    except (TypeError, ValueError):
+        window_width = DEFAULT_WINDOW_WIDTH
+    try:
+        window_height = int(data.get("window_height", DEFAULT_WINDOW_HEIGHT))
+    except (TypeError, ValueError):
+        window_height = DEFAULT_WINDOW_HEIGHT
+    window_x = parse_optional_int(data.get("window_x"))
+    window_y = parse_optional_int(data.get("window_y"))
+    return AppSettings(
+        font_size=clamp_font_size(font_size),
+        window_width=clamp_window_width(window_width),
+        window_height=clamp_window_height(window_height),
+        window_x=window_x,
+        window_y=window_y,
+    )
+
+
+def settings_to_data(settings: AppSettings) -> dict[str, int | None]:
+    return {
+        "font_size": clamp_font_size(settings.font_size),
+        "window_width": clamp_window_width(settings.window_width),
+        "window_height": clamp_window_height(settings.window_height),
+        "window_x": settings.window_x,
+        "window_y": settings.window_y,
+    }
+
+
 class SettingsStore:
     def __init__(self, path: Path | None = None):
         self.path = path or default_settings_path()
@@ -74,38 +110,9 @@ class SettingsStore:
                 data = json.load(file)
         except (OSError, json.JSONDecodeError):
             return AppSettings()
-        if not isinstance(data, dict):
-            return AppSettings()
-        try:
-            font_size = int(data.get("font_size", DEFAULT_FONT_SIZE))
-        except (TypeError, ValueError):
-            font_size = DEFAULT_FONT_SIZE
-        try:
-            window_width = int(data.get("window_width", DEFAULT_WINDOW_WIDTH))
-        except (TypeError, ValueError):
-            window_width = DEFAULT_WINDOW_WIDTH
-        try:
-            window_height = int(data.get("window_height", DEFAULT_WINDOW_HEIGHT))
-        except (TypeError, ValueError):
-            window_height = DEFAULT_WINDOW_HEIGHT
-        window_x = parse_optional_int(data.get("window_x"))
-        window_y = parse_optional_int(data.get("window_y"))
-        return AppSettings(
-            font_size=clamp_font_size(font_size),
-            window_width=clamp_window_width(window_width),
-            window_height=clamp_window_height(window_height),
-            window_x=window_x,
-            window_y=window_y,
-        )
+        return settings_from_data(data)
 
     def save(self, settings: AppSettings) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        data = {
-            "font_size": clamp_font_size(settings.font_size),
-            "window_width": clamp_window_width(settings.window_width),
-            "window_height": clamp_window_height(settings.window_height),
-            "window_x": settings.window_x,
-            "window_y": settings.window_y,
-        }
         with self.path.open("w", encoding="utf-8") as file:
-            json.dump(data, file, ensure_ascii=False, indent=2)
+            json.dump(settings_to_data(settings), file, ensure_ascii=False, indent=2)

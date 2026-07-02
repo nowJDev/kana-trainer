@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import random
-from typing import Iterable
+from typing import Iterable, Sequence, TypeVar
 
 from .domain import ConfusingItem, ExampleItem, ParticleItem, ParticleMeaningChoice, Prompt, WordMeaningItem
 from .kana import (
@@ -13,6 +13,34 @@ from .kana import (
     get_sokuon_examples,
     get_word_meaning_examples,
 )
+
+T = TypeVar("T")
+
+
+def choice_at_number(value: str, choices: Sequence[T]) -> T | None:
+    if not value.isdigit():
+        return None
+    index = int(value) - 1
+    if index < 0 or index >= len(choices):
+        return None
+    return choices[index]
+
+
+def kana_choice_matches(
+    value: str,
+    choices: Sequence[KanaEntry],
+    *,
+    expected_romaji: str,
+    expected_symbol: str = "",
+    compare_symbol: bool = False,
+) -> bool:
+    picked = choice_at_number(value, choices)
+    if picked is None:
+        return False
+    picked_symbol, picked_romaji = picked
+    if compare_symbol:
+        return picked_symbol == expected_symbol
+    return picked_romaji == expected_romaji
 
 
 def build_multiple_choice(

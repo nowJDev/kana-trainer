@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from tkinter import font, scrolledtext, ttk
 from typing import Callable
 
-from .cli import DEFAULT_QUESTION_COUNT, KANA_QUESTION_COUNT, MAIN_MENU_OPTIONS, default_history_path, default_store_path
+from .composition import create_settings_store, create_study_history_store, create_wrong_answer_store
 from .kana import (
     KanaEntry,
     MAX_KANA_LEVEL,
@@ -19,6 +19,14 @@ from .kana import (
     get_sokuon_examples,
     pair_by_romaji,
 )
+from .navigation import (
+    DEFAULT_QUESTION_COUNT,
+    KANA_QUESTION_COUNT,
+    MAIN_MENU_OPTIONS,
+    MenuOption,
+    clamp_unlocked_level,
+    max_selectable_kana_level,
+)
 from .application import (
     build_confusing_question_items,
     build_example_question_items,
@@ -29,10 +37,12 @@ from .application import (
     build_word_meaning_choice,
     build_word_meaning_question_items,
     build_romaji_question_items,
+    choice_at_number,
     collect_confusing_items,
     collect_example_items,
     collect_word_meaning_items,
     find_entry_by_romaji,
+    kana_choice_matches,
 )
 from .domain import (
     ConfusingItem,
@@ -45,12 +55,10 @@ from .domain import (
     kana_level_mode,
 )
 from .ports import StudyHistoryRepository, WrongAnswerRepository
-from .resources import resource_path
-from .settings import MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, AppSettings, SettingsStore, clamp_font_size, window_geometry
-from .storage import StudyHistoryStore, WrongAnswerStore
+from .resources import read_resource_text
+from .settings import MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, AppSettings, clamp_font_size, window_geometry
 
 InputHandler = Callable[[str], None]
-MenuOption = tuple[str, str]
 DISPLAY_FONT_CANDIDATES = ("나눔고딕", "NanumGothic", "Nanum Gothic", "Yu Gothic UI", "Meiryo", "Yu Gothic", "MS Gothic")
 GLASS_THEME = {
     "background": "#070A0F",
@@ -126,10 +134,10 @@ class QuizSession:
 class KanaTrainerApp:
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.settings_store = SettingsStore()
+        self.settings_store = create_settings_store()
         self.settings = self.settings_store.load()
-        self.store: WrongAnswerRepository = WrongAnswerStore(default_store_path())
-        self.history_store: StudyHistoryRepository = StudyHistoryStore(default_history_path())
+        self.store: WrongAnswerRepository = create_wrong_answer_store()
+        self.history_store: StudyHistoryRepository = create_study_history_store()
         self.handler: InputHandler = self.handle_menu_input
         self.session: QuizSession | None = None
         self.focus_after_id: str | None = None
@@ -461,8 +469,8 @@ class KanaTrainerApp:
             unlocked_level = min(self.history_store.unlocked_kana_level("hiragana"), self.history_store.unlocked_kana_level("katakana"))
         else:
             unlocked_level = self.history_store.unlocked_kana_level(script)
-        max_selectable_level = MAX_KANA_LEVEL if quiz_kind == "romaji" else 3
-        unlocked_level = min(unlocked_level, max_selectable_level)
+        max_selectable_level = max_selectable_kana_level(quiz_kind=quiz_kind, max_kana_level=MAX_KANA_LEVEL)
+        unlocked_level = clamp_unlocked_level(unlocked_level, max_selectable_level)
         options: list[MenuOption] = []
         for level in range(1, max_selectable_level + 1):
             status = "해금" if level <= unlocked_level else "잠김"
@@ -477,7 +485,7 @@ class KanaTrainerApp:
         if value == "0":
             self.show_main_menu()
             return
-        max_selectable_level = MAX_KANA_LEVEL if quiz_kind == "romaji" else 3
+        max_selectable_level = max_selectable_kana_level(quiz_kind=quiz_kind, max_kana_level=MAX_KANA_LEVEL)
         if not value.isdigit() or int(value) not in range(1, max_selectable_level + 1):
             self.write("레벨 번호를 다시 입력하세요.", "bad")
             return
@@ -486,7 +494,7 @@ class KanaTrainerApp:
             unlocked_level = min(self.history_store.unlocked_kana_level("hiragana"), self.history_store.unlocked_kana_level("katakana"))
         else:
             unlocked_level = self.history_store.unlocked_kana_level(script)
-        unlocked_level = min(unlocked_level, max_selectable_level)
+        unlocked_level = clamp_unlocked_level(unlocked_level, max_selectable_level)
         if level > unlocked_level:
             self.write("아직 잠긴 레벨입니다. 이전 레벨에서 80% 이상 정답을 기록하면 해금됩니다.", "bad")
             return
@@ -575,13 +583,8 @@ class KanaTrainerApp:
 
     def handle_word_meaning_answer(self, value: str) -> None:
         session = self.require_session()
-        if not value.isdigit() or session.choices is None:
-            picked = ""
-            is_correct = False
-        else:
-            index = int(value) - 1
-            picked = str(session.choices[index]) if 0 <= index < len(session.choices) else ""
-            is_correct = picked == session.expected_romaji
+        picked = choice_at_number(value, session.choices or ())
+        is_correct = picked == session.expected_romaji
         state = KanaGameState(
             total=session.count,
             lives=session.lives or 0,
@@ -599,7 +602,7 @@ class KanaTrainerApp:
             self.write("정답.", "good")
             self.write(f"연속 정답: {session.streak}", "muted")
         else:
-            self.store.record(session.expected_symbol, session.expected_romaji, picked or value)
+            self.store.record(session.expected_symbol, session.expected_romaji, str(picked or value))
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_romaji, "answer"), (".", "bad")))
             self.write(f"남은 목숨: {session.lives}/{KANA_GAME_LIVES}", "bad" if session.lives <= 1 else "muted")
         if state.finished:
@@ -900,15 +903,15 @@ class KanaTrainerApp:
         self.next_confusing_question()
 
     def is_expected_choice(self, value: str, session: QuizSession, *, compare_symbol: bool = False) -> bool:
-        if not value.isdigit() or session.choices is None:
+        if session.choices is None:
             return False
-        index = int(value) - 1
-        if index < 0 or index >= len(session.choices):
-            return False
-        picked_symbol, picked_romaji = session.choices[index]
-        if compare_symbol:
-            return picked_symbol == session.expected_symbol
-        return picked_romaji == session.expected_romaji
+        return kana_choice_matches(
+            value,
+            session.choices,
+            expected_romaji=session.expected_romaji,
+            expected_symbol=session.expected_symbol,
+            compare_symbol=compare_symbol,
+        )
 
     def finish_session(self) -> None:
         session = self.require_session()
@@ -1039,13 +1042,13 @@ class KanaTrainerApp:
         self.write_return_hint()
 
     def show_original_markdown(self) -> None:
-        markdown_path = resource_path("일본어.md")
+        content = read_resource_text("일본어.md")
         self.clear_output()
-        if not markdown_path.exists():
+        if content is None:
             self.write("일본어.md 파일을 찾을 수 없습니다.", "bad")
         else:
             self.write("일본어.md 원문")
-            self.write(markdown_path.read_text(encoding="utf-8"))
+            self.write(content)
         self.write_return_hint()
 
     def write_return_hint(self) -> None:

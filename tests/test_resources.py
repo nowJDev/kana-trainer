@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kana_trainer.resources import resource_path
+from kana_trainer.resources import read_resource_text, resource_path
 
 
 class ResourcePathTests(unittest.TestCase):
@@ -23,6 +23,9 @@ class ResourcePathTests(unittest.TestCase):
                     sys._MEIPASS = original
                 else:
                     del sys._MEIPASS
+
+    def test_read_resource_text_returns_none_for_missing_file(self):
+        self.assertIsNone(read_resource_text("missing-resource.txt"))
 
 
 if __name__ == "__main__":

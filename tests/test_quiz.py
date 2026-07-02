@@ -30,11 +30,13 @@ from kana_trainer.quiz import (
     build_word_meaning_choice,
     build_word_meaning_question_items,
     build_romaji_question_items,
+    choice_at_number,
     collect_example_items,
     collect_confusing_items,
     collect_word_meaning_items,
     find_entry_by_romaji,
     is_correct_romaji,
+    kana_choice_matches,
 )
 
 
@@ -221,6 +223,15 @@ class QuizLogicTests(unittest.TestCase):
     def test_find_entry_by_romaji_returns_expected_symbol(self):
         self.assertEqual(find_entry_by_romaji("ka", get_kana("hiragana")), ("か", "ka"))
         self.assertEqual(find_entry_by_romaji("tsu", get_kana("katakana")), ("ツ", "tsu"))
+
+    def test_choice_helpers_parse_numbered_answers(self):
+        choices = [("か", "ka"), ("き", "ki")]
+
+        self.assertEqual(choice_at_number("2", choices), ("き", "ki"))
+        self.assertIsNone(choice_at_number("x", choices))
+        self.assertTrue(kana_choice_matches("1", choices, expected_romaji="ka"))
+        self.assertTrue(kana_choice_matches("1", choices, expected_romaji="ka", expected_symbol="か", compare_symbol=True))
+        self.assertFalse(kana_choice_matches("2", choices, expected_romaji="ka"))
 
     def test_wrong_answer_store_records_and_lists_misses(self):
         with tempfile.TemporaryDirectory() as temp_dir:

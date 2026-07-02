@@ -14,3 +14,10 @@ def resource_root() -> Path:
 
 def resource_path(name: str) -> Path:
     return resource_root() / name
+
+
+def read_resource_text(name: str) -> str | None:
+    path = resource_path(name)
+    if not path.exists():
+        return None
+    return path.read_text(encoding="utf-8")

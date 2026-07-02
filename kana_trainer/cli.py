@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 import argparse
-import os
 import sys
 from pathlib import Path
 
+from .composition import (
+    create_study_history_store,
+    create_wrong_answer_store,
+    default_history_path as composition_default_history_path,
+    default_wrong_answer_path,
+)
 from .kana import (
     MAX_KANA_LEVEL,
     get_beginner_patterns,
@@ -27,10 +32,12 @@ from .application import (
     build_word_meaning_choice,
     build_word_meaning_question_items,
     build_romaji_question_items,
+    choice_at_number,
     collect_confusing_items,
     collect_example_items,
     collect_word_meaning_items,
     find_entry_by_romaji,
+    kana_choice_matches,
 )
 from .domain import (
     KANA_GAME_LIVES,
@@ -39,27 +46,17 @@ from .domain import (
     is_correct_romaji,
     kana_level_mode,
 )
-from .ports import StudyHistoryRepository, WrongAnswerRepository
-from .resources import resource_path
-from .storage import StudyHistoryStore, WrongAnswerStore
-from .terminal import clear_screen, input_prompt, pause_if_interactive
-
-DEFAULT_QUESTION_COUNT = 10
-KANA_QUESTION_COUNT = 20
-MenuOption = tuple[str, str]
-MAIN_MENU_OPTIONS: tuple[MenuOption, ...] = (
-    ("1", "히라가나 보고 로마자 입력"),
-    ("2", "가타카나 보고 로마자 입력"),
-    ("3", "히라가나-가타카나 매칭"),
-    ("4", "로마자 보고 히라가나 선택"),
-    ("5", "조사 뜻 맞히기"),
-    ("6", "헷갈리는 문자 선택"),
-    ("7", "오답 복습"),
-    ("8", "오답 기록 보기"),
-    ("9", "학습 기록 보기"),
-    ("10", "일본어.md 참고 자료 보기"),
-    ("0", "종료"),
+from .navigation import (
+    DEFAULT_QUESTION_COUNT,
+    KANA_QUESTION_COUNT,
+    MAIN_MENU_OPTIONS,
+    MenuOption,
+    clamp_unlocked_level,
+    max_selectable_kana_level,
 )
+from .ports import StudyHistoryRepository, WrongAnswerRepository
+from .resources import read_resource_text
+from .terminal import clear_screen, input_prompt, pause_if_interactive
 
 
 def configure_stdio() -> None:
@@ -70,17 +67,11 @@ def configure_stdio() -> None:
 
 
 def default_store_path() -> Path:
-    configured = os.environ.get("KANA_TRAINER_WRONG_PATH")
-    if configured:
-        return Path(configured).expanduser()
-    return Path.home() / ".kana-trainer" / "wrong-answers.json"
+    return default_wrong_answer_path()
 
 
 def default_history_path() -> Path:
-    configured = os.environ.get("KANA_TRAINER_HISTORY_PATH")
-    if configured:
-        return Path(configured).expanduser()
-    return Path.home() / ".kana-trainer" / "study-history.json"
+    return composition_default_history_path()
 
 
 def ask_question(symbol: str, romaji: str, store: WrongAnswerRepository) -> bool:
@@ -180,12 +171,10 @@ def run_choice_quiz(
             print(f"{choice_index}. {symbol}")
 
         answer = input("> ").strip()
-        if answer.isdigit() and 1 <= int(answer) <= len(choices):
-            picked_symbol, picked_romaji = choices[int(answer) - 1]
-            if picked_romaji == romaji:
-                print("정답.")
-                correct += 1
-                continue
+        if kana_choice_matches(answer, choices, expected_romaji=romaji):
+            print("정답.")
+            correct += 1
+            continue
         store.record(expected_symbol, romaji, answer)
         print(f"오답. 정답은 {romaji}.")
 
@@ -218,7 +207,7 @@ def run_word_meaning_game(
             print(f"{choice_index}. {choice_meaning}")
 
         answer = input("> ").strip()
-        is_correct = answer.isdigit() and 1 <= int(answer) <= len(choices) and choices[int(answer) - 1] == meaning
+        is_correct = choice_at_number(answer, choices) == meaning
         state = advance_kana_game_state(state, is_correct=is_correct)
         if is_correct:
             print("정답.")
@@ -264,12 +253,10 @@ def run_matching_quiz(
             print(f"{choice_index}. {symbol}")
 
         answer = input("> ").strip()
-        if answer.isdigit() and 1 <= int(answer) <= len(choices):
-            picked_symbol, picked_romaji = choices[int(answer) - 1]
-            if picked_symbol == katakana:
-                print("정답.")
-                correct += 1
-                continue
+        if kana_choice_matches(answer, choices, expected_romaji=romaji, expected_symbol=katakana, compare_symbol=True):
+            print("정답.")
+            correct += 1
+            continue
         store.record(katakana, romaji, answer)
         print(f"오답. 정답은 {katakana}.")
 
@@ -298,12 +285,11 @@ def run_particle_meaning_quiz(
             print(f"{choice_index}. {choice_meaning}")
 
         answer = input("> ").strip()
-        if answer.isdigit() and 1 <= int(answer) <= len(choices):
-            _picked_particle, picked_meaning = choices[int(answer) - 1]
-            if picked_meaning == meaning:
-                print("정답.")
-                correct += 1
-                continue
+        picked = choice_at_number(answer, choices)
+        if picked is not None and picked[1] == meaning:
+            print("정답.")
+            correct += 1
+            continue
         print(f"오답. 정답은 {meaning}.")
 
     print(f"\n결과: {correct}/{count} 정답.")
@@ -355,13 +341,11 @@ def run_confusing_character_quiz(
             print(f"{choice_index}. {choice_symbol}")
 
         answer = input("> ").strip()
-        if answer.isdigit() and 1 <= int(answer) <= len(choices):
-            picked_symbol, _picked_romaji = choices[int(answer) - 1]
-            if picked_symbol == symbol:
-                print("정답.")
-                print(f"힌트: {note}")
-                correct += 1
-                continue
+        if kana_choice_matches(answer, choices, expected_romaji=romaji, expected_symbol=symbol, compare_symbol=True):
+            print("정답.")
+            print(f"힌트: {note}")
+            correct += 1
+            continue
         print(f"오답. 정답은 {symbol}.")
         print(f"힌트: {note}")
         store.record(symbol, romaji, answer)
@@ -396,8 +380,8 @@ def run_kana_level_menu(
             unlocked_level = min(history_store.unlocked_kana_level("hiragana"), history_store.unlocked_kana_level("katakana"))
         else:
             unlocked_level = history_store.unlocked_kana_level(script)
-        max_selectable_level = MAX_KANA_LEVEL if quiz_kind == "romaji" else 3
-        unlocked_level = min(unlocked_level, max_selectable_level)
+        max_selectable_level = max_selectable_kana_level(quiz_kind=quiz_kind, max_kana_level=MAX_KANA_LEVEL)
+        unlocked_level = clamp_unlocked_level(unlocked_level, max_selectable_level)
         clear_screen()
         print(f"\n{label} 레벨 선택")
         for level in range(1, max_selectable_level + 1):
@@ -504,12 +488,12 @@ def print_particle_reference() -> None:
 
 
 def print_original_markdown() -> None:
-    markdown_path = resource_path("일본어.md")
-    if not markdown_path.exists():
+    content = read_resource_text("일본어.md")
+    if content is None:
         print("\n일본어.md 파일을 찾을 수 없습니다.")
         return
     print("\n일본어.md 원문")
-    print(markdown_path.read_text(encoding="utf-8"))
+    print(content)
 
 
 def run_reference_menu() -> None:
@@ -554,8 +538,8 @@ def run_demo() -> None:
 
 def run_menu() -> None:
     configure_stdio()
-    store = WrongAnswerStore(default_store_path())
-    history_store = StudyHistoryStore(default_history_path())
+    store = create_wrong_answer_store()
+    history_store = create_study_history_store()
 
     while True:
         clear_screen()
