@@ -17,12 +17,7 @@ from .kana import (
     get_sokuon_examples,
     pair_by_romaji,
 )
-from .quiz import (
-    KANA_GAME_LIVES,
-    KanaGameState,
-    StudyHistoryStore,
-    WrongAnswerStore,
-    advance_kana_game_state,
+from .application import (
     build_confusing_question_items,
     build_example_question_items,
     build_kana_question_items,
@@ -36,10 +31,17 @@ from .quiz import (
     collect_example_items,
     collect_word_meaning_items,
     find_entry_by_romaji,
+)
+from .domain import (
+    KANA_GAME_LIVES,
+    KanaGameState,
+    advance_kana_game_state,
     is_correct_romaji,
     kana_level_mode,
 )
+from .ports import StudyHistoryRepository, WrongAnswerRepository
 from .resources import resource_path
+from .storage import StudyHistoryStore, WrongAnswerStore
 from .terminal import clear_screen, input_prompt, pause_if_interactive
 
 DEFAULT_QUESTION_COUNT = 10
@@ -81,7 +83,7 @@ def default_history_path() -> Path:
     return Path.home() / ".kana-trainer" / "study-history.json"
 
 
-def ask_question(symbol: str, romaji: str, store: WrongAnswerStore) -> bool:
+def ask_question(symbol: str, romaji: str, store: WrongAnswerRepository) -> bool:
     answer = input(input_prompt(f"{symbol} 의 읽는 법은?"))
     if is_correct_romaji(answer, romaji):
         print("정답.")
@@ -94,9 +96,9 @@ def ask_question(symbol: str, romaji: str, store: WrongAnswerStore) -> bool:
 def run_romaji_quiz(
     title: str,
     entries: tuple[tuple[str, str], ...],
-    store: WrongAnswerStore,
+    store: WrongAnswerRepository,
     *,
-    history_store: StudyHistoryStore | None = None,
+    history_store: StudyHistoryRepository | None = None,
     count: int = KANA_QUESTION_COUNT,
     mode: str = "romaji",
 ) -> None:
@@ -124,9 +126,9 @@ def run_romaji_quiz(
 def run_romaji_game(
     title: str,
     entries: tuple[tuple[str, str], ...],
-    store: WrongAnswerStore,
+    store: WrongAnswerRepository,
     *,
-    history_store: StudyHistoryStore | None = None,
+    history_store: StudyHistoryRepository | None = None,
     count: int = KANA_QUESTION_COUNT,
     mode: str = "romaji",
 ) -> None:
@@ -160,9 +162,9 @@ def run_romaji_game(
 def run_choice_quiz(
     title: str,
     entries: tuple[tuple[str, str], ...],
-    store: WrongAnswerStore,
+    store: WrongAnswerRepository,
     *,
-    history_store: StudyHistoryStore | None = None,
+    history_store: StudyHistoryRepository | None = None,
     count: int = KANA_QUESTION_COUNT,
     mode: str = "choice",
 ) -> None:
@@ -195,9 +197,9 @@ def run_choice_quiz(
 def run_word_meaning_game(
     title: str,
     items: tuple[tuple[str, str, str, str], ...],
-    store: WrongAnswerStore,
+    store: WrongAnswerRepository,
     *,
-    history_store: StudyHistoryStore | None = None,
+    history_store: StudyHistoryRepository | None = None,
     count: int = KANA_QUESTION_COUNT,
     mode: str = "word",
 ) -> None:
@@ -238,9 +240,9 @@ def run_word_meaning_game(
 
 
 def run_matching_quiz(
-    store: WrongAnswerStore,
+    store: WrongAnswerRepository,
     *,
-    history_store: StudyHistoryStore | None = None,
+    history_store: StudyHistoryRepository | None = None,
     count: int = KANA_QUESTION_COUNT,
     level: int | None = None,
     mode: str = "matching",
@@ -278,7 +280,7 @@ def run_matching_quiz(
 
 def run_particle_meaning_quiz(
     *,
-    history_store: StudyHistoryStore | None = None,
+    history_store: StudyHistoryRepository | None = None,
     count: int = DEFAULT_QUESTION_COUNT,
 ) -> None:
     particles = get_particles()
@@ -310,9 +312,9 @@ def run_particle_meaning_quiz(
 
 
 def run_example_romaji_quiz(
-    store: WrongAnswerStore,
+    store: WrongAnswerRepository,
     *,
-    history_store: StudyHistoryStore | None = None,
+    history_store: StudyHistoryRepository | None = None,
     count: int = DEFAULT_QUESTION_COUNT,
 ) -> None:
     questions = build_example_question_items(collect_example_items(), count=count)
@@ -337,9 +339,9 @@ def run_example_romaji_quiz(
 
 
 def run_confusing_character_quiz(
-    store: WrongAnswerStore,
+    store: WrongAnswerRepository,
     *,
-    history_store: StudyHistoryStore | None = None,
+    history_store: StudyHistoryRepository | None = None,
     count: int = DEFAULT_QUESTION_COUNT,
 ) -> None:
     questions = build_confusing_question_items(collect_confusing_items(), count=count)
@@ -369,7 +371,11 @@ def run_confusing_character_quiz(
         history_store.record_session("헷갈리는 문자 선택", "confusing", correct=correct, total=count)
 
 
-def run_wrong_answer_review(store: WrongAnswerStore, *, history_store: StudyHistoryStore | None = None) -> None:
+def run_wrong_answer_review(
+    store: WrongAnswerRepository,
+    *,
+    history_store: StudyHistoryRepository | None = None,
+) -> None:
     entries = store.as_entries()
     if not entries:
         print("\n아직 오답 기록이 없습니다.")
@@ -380,8 +386,8 @@ def run_wrong_answer_review(store: WrongAnswerStore, *, history_store: StudyHist
 def run_kana_level_menu(
     script: str,
     label: str,
-    store: WrongAnswerStore,
-    history_store: StudyHistoryStore,
+    store: WrongAnswerRepository,
+    history_store: StudyHistoryRepository,
     *,
     quiz_kind: str = "romaji",
 ) -> None:
@@ -452,7 +458,7 @@ def run_kana_level_menu(
         return
 
 
-def print_wrong_answer_summary(store: WrongAnswerStore) -> None:
+def print_wrong_answer_summary(store: WrongAnswerRepository) -> None:
     data = store.load()
     if not data:
         print("\n오늘 복습할 오답이 없습니다.")
@@ -463,7 +469,7 @@ def print_wrong_answer_summary(store: WrongAnswerStore) -> None:
         print(f"- {symbol}: {item['romaji']} ({item['count']}회, 마지막 입력 {item['last_answer']})")
 
 
-def print_study_history_summary(history_store: StudyHistoryStore) -> None:
+def print_study_history_summary(history_store: StudyHistoryRepository) -> None:
     print()
     for line in history_store.summary_lines():
         print(line)

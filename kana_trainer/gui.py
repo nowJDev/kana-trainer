@@ -19,15 +19,7 @@ from .kana import (
     get_sokuon_examples,
     pair_by_romaji,
 )
-from .quiz import (
-    ConfusingItem,
-    ExampleItem,
-    KANA_GAME_LIVES,
-    KanaGameState,
-    StudyHistoryStore,
-    WordMeaningItem,
-    WrongAnswerStore,
-    advance_kana_game_state,
+from .application import (
     build_confusing_question_items,
     build_example_question_items,
     build_kana_question_items,
@@ -41,11 +33,21 @@ from .quiz import (
     collect_example_items,
     collect_word_meaning_items,
     find_entry_by_romaji,
+)
+from .domain import (
+    ConfusingItem,
+    ExampleItem,
+    KANA_GAME_LIVES,
+    KanaGameState,
+    WordMeaningItem,
+    advance_kana_game_state,
     is_correct_romaji,
     kana_level_mode,
 )
+from .ports import StudyHistoryRepository, WrongAnswerRepository
 from .resources import resource_path
 from .settings import MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, AppSettings, SettingsStore, clamp_font_size, window_geometry
+from .storage import StudyHistoryStore, WrongAnswerStore
 
 InputHandler = Callable[[str], None]
 MenuOption = tuple[str, str]
@@ -126,8 +128,8 @@ class KanaTrainerApp:
         self.root = root
         self.settings_store = SettingsStore()
         self.settings = self.settings_store.load()
-        self.store = WrongAnswerStore(default_store_path())
-        self.history_store = StudyHistoryStore(default_history_path())
+        self.store: WrongAnswerRepository = WrongAnswerStore(default_store_path())
+        self.history_store: StudyHistoryRepository = StudyHistoryStore(default_history_path())
         self.handler: InputHandler = self.handle_menu_input
         self.session: QuizSession | None = None
         self.focus_after_id: str | None = None
