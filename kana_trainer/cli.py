@@ -56,6 +56,7 @@ from .navigation import (
 )
 from .ports import StudyHistoryRepository, WrongAnswerRepository
 from .resources import read_resource_text
+from .session import LearningSessionService, QuizProgress, advance_quiz_progress
 from .terminal import clear_screen, input_prompt, pause_if_interactive
 
 
@@ -74,13 +75,20 @@ def default_history_path() -> Path:
     return composition_default_history_path()
 
 
-def ask_question(symbol: str, romaji: str, store: WrongAnswerRepository) -> bool:
+def build_learning_service(
+    store: WrongAnswerRepository | None = None,
+    history_store: StudyHistoryRepository | None = None,
+) -> LearningSessionService:
+    return LearningSessionService(wrong_answers=store, study_history=history_store)
+
+
+def ask_question(symbol: str, romaji: str, service: LearningSessionService) -> bool:
     answer = input(input_prompt(f"{symbol} 의 읽는 법은?"))
     if is_correct_romaji(answer, romaji):
         print("정답.")
         return True
     print(f"오답. 정답은 {romaji}.")
-    store.record(symbol, romaji, answer)
+    service.record_wrong_answer(symbol, romaji, answer)
     return False
 
 
@@ -93,25 +101,20 @@ def run_romaji_quiz(
     count: int = KANA_QUESTION_COUNT,
     mode: str = "romaji",
 ) -> None:
+    service = build_learning_service(store, history_store)
     print(f"\n{title}")
-    correct = 0
-    best_streak = 0
-    streak = 0
+    progress = QuizProgress()
     questions = build_kana_question_items(entries, count=count)
 
     for index, (symbol, romaji) in enumerate(questions, start=1):
         print(f"\n문제 {index}/{count}")
-        if ask_question(symbol, romaji, store):
-            correct += 1
-            streak += 1
-            best_streak = max(best_streak, streak)
-            print(f"연속 정답: {streak}")
-        else:
-            streak = 0
+        is_correct = ask_question(symbol, romaji, service)
+        progress = advance_quiz_progress(progress, is_correct=is_correct)
+        if is_correct:
+            print(f"연속 정답: {progress.streak}")
 
-    print(f"\n결과: {correct}/{count} 정답, 최고 연속 정답 {best_streak}.")
-    if history_store is not None:
-        history_store.record_session(title, mode, correct=correct, total=count)
+    print(f"\n결과: {progress.correct}/{count} 정답, 최고 연속 정답 {progress.best_streak}.")
+    service.record_session(title, mode, correct=progress.correct, total=count)
 
 
 def run_romaji_game(
@@ -123,6 +126,7 @@ def run_romaji_game(
     count: int = KANA_QUESTION_COUNT,
     mode: str = "romaji",
 ) -> None:
+    service = build_learning_service(store, history_store)
     question_count = min(count, len(entries))
     questions = build_kana_question_items(entries, count=question_count)
     state = KanaGameState(total=question_count)
@@ -132,7 +136,7 @@ def run_romaji_game(
 
     for index, (symbol, romaji) in enumerate(questions, start=1):
         print(f"\n문제 {index}/{question_count} | 목숨 {state.lives}/{KANA_GAME_LIVES}")
-        is_correct = ask_question(symbol, romaji, store)
+        is_correct = ask_question(symbol, romaji, service)
         state = advance_kana_game_state(state, is_correct=is_correct)
         if is_correct:
             print(f"연속 정답: {state.streak}")
@@ -146,8 +150,7 @@ def run_romaji_game(
     elif state.lost:
         print("\n게임 종료. 목숨이 모두 사라졌습니다.")
     print(f"결과: {state.correct}/{question_count} 정답, 최고 연속 정답 {state.best_streak}.")
-    if history_store is not None:
-        history_store.record_session(title, mode, correct=state.correct, total=question_count)
+    service.record_session(title, mode, correct=state.correct, total=question_count)
 
 
 def run_choice_quiz(
@@ -159,6 +162,7 @@ def run_choice_quiz(
     count: int = KANA_QUESTION_COUNT,
     mode: str = "choice",
 ) -> None:
+    service = build_learning_service(store, history_store)
     print(f"\n{title}")
     correct = 0
     questions = build_romaji_question_items(entries, count=count)
@@ -175,12 +179,11 @@ def run_choice_quiz(
             print("정답.")
             correct += 1
             continue
-        store.record(expected_symbol, romaji, answer)
+        service.record_wrong_answer(expected_symbol, romaji, answer)
         print(f"오답. 정답은 {romaji}.")
 
     print(f"\n결과: {correct}/{count} 정답.")
-    if history_store is not None:
-        history_store.record_session(title, mode, correct=correct, total=count)
+    service.record_session(title, mode, correct=correct, total=count)
 
 
 def run_word_meaning_game(
@@ -192,6 +195,7 @@ def run_word_meaning_game(
     count: int = KANA_QUESTION_COUNT,
     mode: str = "word",
 ) -> None:
+    service = build_learning_service(store, history_store)
     questions = build_word_meaning_question_items(items, count=count)
     state = KanaGameState(total=len(questions))
     print(f"\n{title}")
@@ -213,7 +217,7 @@ def run_word_meaning_game(
             print("정답.")
             print(f"연속 정답: {state.streak}")
         else:
-            store.record(word, meaning, answer)
+            service.record_wrong_answer(word, meaning, answer)
             print(f"오답. 정답은 {meaning}.")
             print(f"남은 목숨: {state.lives}/{KANA_GAME_LIVES}")
         if state.finished:
@@ -224,8 +228,7 @@ def run_word_meaning_game(
     elif state.lost:
         print("\n게임 종료. 목숨이 모두 사라졌습니다.")
     print(f"결과: {state.correct}/{state.total} 정답, 최고 연속 정답 {state.best_streak}.")
-    if history_store is not None:
-        history_store.record_session(title, mode, correct=state.correct, total=state.total)
+    service.record_session(title, mode, correct=state.correct, total=state.total)
 
 
 def run_matching_quiz(
@@ -236,6 +239,7 @@ def run_matching_quiz(
     level: int | None = None,
     mode: str = "matching",
 ) -> None:
+    service = build_learning_service(store, history_store)
     pairs = pair_by_romaji(level=level)
     questions = build_romaji_question_items(tuple((item[0], romaji) for romaji, item in pairs.items()), count=count)
     title = "히라가나-가타카나 매칭"
@@ -257,12 +261,11 @@ def run_matching_quiz(
             print("정답.")
             correct += 1
             continue
-        store.record(katakana, romaji, answer)
+        service.record_wrong_answer(katakana, romaji, answer)
         print(f"오답. 정답은 {katakana}.")
 
     print(f"\n결과: {correct}/{count} 정답.")
-    if history_store is not None:
-        history_store.record_session(title, mode, correct=correct, total=count)
+    service.record_session(title, mode, correct=correct, total=count)
 
 
 def run_particle_meaning_quiz(
@@ -270,6 +273,7 @@ def run_particle_meaning_quiz(
     history_store: StudyHistoryRepository | None = None,
     count: int = DEFAULT_QUESTION_COUNT,
 ) -> None:
+    service = build_learning_service(history_store=history_store)
     particles = get_particles()
     questions = build_particle_question_items(particles, count=count)
     print("\n조사 뜻 맞히기")
@@ -293,8 +297,7 @@ def run_particle_meaning_quiz(
         print(f"오답. 정답은 {meaning}.")
 
     print(f"\n결과: {correct}/{count} 정답.")
-    if history_store is not None:
-        history_store.record_session("조사 뜻 맞히기", "particle", correct=correct, total=count)
+    service.record_session("조사 뜻 맞히기", "particle", correct=correct, total=count)
 
 
 def run_example_romaji_quiz(
@@ -303,6 +306,7 @@ def run_example_romaji_quiz(
     history_store: StudyHistoryRepository | None = None,
     count: int = DEFAULT_QUESTION_COUNT,
 ) -> None:
+    service = build_learning_service(store, history_store)
     questions = build_example_question_items(collect_example_items(), count=count)
     print("\n예문 로마자 입력")
     correct = 0
@@ -317,11 +321,10 @@ def run_example_romaji_quiz(
             correct += 1
         else:
             print(f"오답. 정답은 {romaji}.")
-            store.record(word, romaji, answer)
+            service.record_wrong_answer(word, romaji, answer)
 
     print(f"\n결과: {correct}/{count} 정답.")
-    if history_store is not None:
-        history_store.record_session("예문 로마자 입력", "example", correct=correct, total=count)
+    service.record_session("예문 로마자 입력", "example", correct=correct, total=count)
 
 
 def run_confusing_character_quiz(
@@ -330,6 +333,7 @@ def run_confusing_character_quiz(
     history_store: StudyHistoryRepository | None = None,
     count: int = DEFAULT_QUESTION_COUNT,
 ) -> None:
+    service = build_learning_service(store, history_store)
     questions = build_confusing_question_items(collect_confusing_items(), count=count)
     print("\n헷갈리는 문자 선택")
     correct = 0
@@ -348,11 +352,10 @@ def run_confusing_character_quiz(
             continue
         print(f"오답. 정답은 {symbol}.")
         print(f"힌트: {note}")
-        store.record(symbol, romaji, answer)
+        service.record_wrong_answer(symbol, romaji, answer)
 
     print(f"\n결과: {correct}/{count} 정답.")
-    if history_store is not None:
-        history_store.record_session("헷갈리는 문자 선택", "confusing", correct=correct, total=count)
+    service.record_session("헷갈리는 문자 선택", "confusing", correct=correct, total=count)
 
 
 def run_wrong_answer_review(
@@ -360,7 +363,8 @@ def run_wrong_answer_review(
     *,
     history_store: StudyHistoryRepository | None = None,
 ) -> None:
-    entries = store.as_entries()
+    service = build_learning_service(store, history_store)
+    entries = service.wrong_answer_entries()
     if not entries:
         print("\n아직 오답 기록이 없습니다.")
         return
@@ -375,11 +379,12 @@ def run_kana_level_menu(
     *,
     quiz_kind: str = "romaji",
 ) -> None:
+    service = build_learning_service(store, history_store)
     while True:
         if quiz_kind == "matching":
-            unlocked_level = min(history_store.unlocked_kana_level("hiragana"), history_store.unlocked_kana_level("katakana"))
+            unlocked_level = min(service.unlocked_kana_level("hiragana"), service.unlocked_kana_level("katakana"))
         else:
-            unlocked_level = history_store.unlocked_kana_level(script)
+            unlocked_level = service.unlocked_kana_level(script)
         max_selectable_level = max_selectable_kana_level(quiz_kind=quiz_kind, max_kana_level=MAX_KANA_LEVEL)
         unlocked_level = clamp_unlocked_level(unlocked_level, max_selectable_level)
         clear_screen()
@@ -443,7 +448,8 @@ def run_kana_level_menu(
 
 
 def print_wrong_answer_summary(store: WrongAnswerRepository) -> None:
-    data = store.load()
+    service = build_learning_service(store)
+    data = service.wrong_answer_data()
     if not data:
         print("\n오늘 복습할 오답이 없습니다.")
         return
@@ -454,8 +460,9 @@ def print_wrong_answer_summary(store: WrongAnswerRepository) -> None:
 
 
 def print_study_history_summary(history_store: StudyHistoryRepository) -> None:
+    service = build_learning_service(history_store=history_store)
     print()
-    for line in history_store.summary_lines():
+    for line in service.study_history_lines():
         print(line)
 
 

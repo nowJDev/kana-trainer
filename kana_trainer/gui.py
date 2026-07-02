@@ -56,6 +56,7 @@ from .domain import (
 )
 from .ports import StudyHistoryRepository, WrongAnswerRepository
 from .resources import read_resource_text
+from .session import LearningSessionService
 from .settings import MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, AppSettings, clamp_font_size, window_geometry
 
 InputHandler = Callable[[str], None]
@@ -138,6 +139,7 @@ class KanaTrainerApp:
         self.settings = self.settings_store.load()
         self.store: WrongAnswerRepository = create_wrong_answer_store()
         self.history_store: StudyHistoryRepository = create_study_history_store()
+        self.learning_service = LearningSessionService(self.store, self.history_store)
         self.handler: InputHandler = self.handle_menu_input
         self.session: QuizSession | None = None
         self.focus_after_id: str | None = None
@@ -466,9 +468,9 @@ class KanaTrainerApp:
         self.write(f"{label} 레벨 선택", "title")
         self.write("")
         if quiz_kind == "matching":
-            unlocked_level = min(self.history_store.unlocked_kana_level("hiragana"), self.history_store.unlocked_kana_level("katakana"))
+            unlocked_level = min(self.learning_service.unlocked_kana_level("hiragana"), self.learning_service.unlocked_kana_level("katakana"))
         else:
-            unlocked_level = self.history_store.unlocked_kana_level(script)
+            unlocked_level = self.learning_service.unlocked_kana_level(script)
         max_selectable_level = max_selectable_kana_level(quiz_kind=quiz_kind, max_kana_level=MAX_KANA_LEVEL)
         unlocked_level = clamp_unlocked_level(unlocked_level, max_selectable_level)
         options: list[MenuOption] = []
@@ -491,9 +493,9 @@ class KanaTrainerApp:
             return
         level = int(value)
         if quiz_kind == "matching":
-            unlocked_level = min(self.history_store.unlocked_kana_level("hiragana"), self.history_store.unlocked_kana_level("katakana"))
+            unlocked_level = min(self.learning_service.unlocked_kana_level("hiragana"), self.learning_service.unlocked_kana_level("katakana"))
         else:
-            unlocked_level = self.history_store.unlocked_kana_level(script)
+            unlocked_level = self.learning_service.unlocked_kana_level(script)
         unlocked_level = clamp_unlocked_level(unlocked_level, max_selectable_level)
         if level > unlocked_level:
             self.write("아직 잠긴 레벨입니다. 이전 레벨에서 80% 이상 정답을 기록하면 해금됩니다.", "bad")
@@ -602,7 +604,7 @@ class KanaTrainerApp:
             self.write("정답.", "good")
             self.write(f"연속 정답: {session.streak}", "muted")
         else:
-            self.store.record(session.expected_symbol, session.expected_romaji, str(picked or value))
+            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, str(picked or value))
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_romaji, "answer"), (".", "bad")))
             self.write(f"남은 목숨: {session.lives}/{KANA_GAME_LIVES}", "bad" if session.lives <= 1 else "muted")
         if state.finished:
@@ -641,7 +643,7 @@ class KanaTrainerApp:
             self.write(f"연속 정답: {session.streak}", "muted")
         else:
             session.streak = 0
-            self.store.record(session.expected_symbol, session.expected_romaji, value)
+            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, value)
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_romaji, "answer"), (".", "bad")))
         self.next_romaji_question()
 
@@ -664,7 +666,7 @@ class KanaTrainerApp:
             self.write("정답.", "good")
             self.write(f"연속 정답: {session.streak}", "muted")
         else:
-            self.store.record(session.expected_symbol, session.expected_romaji, value)
+            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, value)
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_romaji, "answer"), (".", "bad")))
             self.write(f"남은 목숨: {session.lives}/{KANA_GAME_LIVES}", "bad" if session.lives <= 1 else "muted")
         if state.finished:
@@ -709,7 +711,7 @@ class KanaTrainerApp:
             session.correct += 1
             self.write("정답.", "good")
         else:
-            self.store.record(session.expected_symbol, session.expected_romaji, value)
+            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, value)
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_romaji, "answer"), (".", "bad")))
         self.next_choice_question()
 
@@ -757,7 +759,7 @@ class KanaTrainerApp:
             session.correct += 1
             self.write("정답.", "good")
         else:
-            self.store.record(session.expected_symbol, session.expected_romaji, value)
+            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, value)
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_symbol, "answer"), (".", "bad")))
         self.next_matching_question()
 
@@ -846,7 +848,7 @@ class KanaTrainerApp:
             session.correct += 1
             self.write("정답.", "good")
         else:
-            self.store.record(session.expected_symbol, session.expected_romaji, value)
+            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, value)
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_romaji, "answer"), (".", "bad")))
         self.next_example_question()
 
@@ -897,7 +899,7 @@ class KanaTrainerApp:
             session.correct += 1
             self.write("정답.", "good")
         else:
-            self.store.record(session.expected_symbol, session.expected_romaji, value)
+            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, value)
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_symbol, "answer"), (".", "bad")))
         self.write(f"힌트: {session.current_hint}", "muted")
         self.next_confusing_question()
@@ -931,14 +933,14 @@ class KanaTrainerApp:
         else:
             self.write("")
             self.write(f"결과: {session.correct}/{session.count} 정답.", "result")
-        self.history_store.record_session(session.title, session.mode, correct=session.correct, total=session.count)
+        self.learning_service.record_session(session.title, session.mode, correct=session.correct, total=session.count)
         self.write("")
         self.write("메뉴로 돌아가려면 Enter 또는 Esc를 누르세요.", "muted")
         self.set_option_buttons((("", "메뉴로 돌아가기"),))
         self.handler = lambda _value: self.show_main_menu()
 
     def start_wrong_answer_review(self) -> None:
-        entries = self.store.as_entries()
+        entries = self.learning_service.wrong_answer_entries()
         if not entries:
             self.clear_output()
             self.set_option_buttons((("", "메뉴로 돌아가기"),))
@@ -965,7 +967,7 @@ class KanaTrainerApp:
     def show_wrong_answer_summary(self) -> None:
         self.clear_output()
         self.set_option_buttons((("", "메뉴로 돌아가기"),))
-        data = self.store.load()
+        data = self.learning_service.wrong_answer_data()
         if not data:
             self.write("오늘 복습할 오답이 없습니다.")
         else:
@@ -979,7 +981,7 @@ class KanaTrainerApp:
     def show_study_history_summary(self) -> None:
         self.clear_output()
         self.set_option_buttons((("", "메뉴로 돌아가기"),))
-        for line in self.history_store.summary_lines():
+        for line in self.learning_service.study_history_lines():
             self.write(line, "result" if line == "학습 기록" else None)
         self.write("")
         self.write("메뉴로 돌아가려면 Enter 또는 Esc를 누르세요.", "muted")

@@ -38,6 +38,7 @@ from .domain import (
     kana_level_mode,
     normalize_romaji,
 )
+from .session import LearningSessionService, QuizProgress, advance_quiz_progress
 from .storage import StudyHistoryStore, WrongAnswerStore
 
 __all__ = [
@@ -46,9 +47,11 @@ __all__ = [
     "KANA_GAME_LIVES",
     "KANA_LEVEL_UNLOCK_ACCURACY",
     "KanaGameState",
+    "LearningSessionService",
     "ParticleItem",
     "ParticleMeaningChoice",
     "Prompt",
+    "QuizProgress",
     "ROMAJI_ALIASES",
     "StudyHistoryStore",
     "StudyHistorySummary",
@@ -57,6 +60,7 @@ __all__ = [
     "WordMeaningItem",
     "WrongAnswerStore",
     "advance_kana_game_state",
+    "advance_quiz_progress",
     "build_confusing_question_items",
     "build_example_question_items",
     "build_kana_question_items",

@@ -18,9 +18,12 @@ from kana_trainer.kana import (
 from kana_trainer.quiz import (
     KANA_GAME_LIVES,
     KanaGameState,
+    LearningSessionService,
+    QuizProgress,
     StudyHistoryStore,
     WrongAnswerStore,
     advance_kana_game_state,
+    advance_quiz_progress,
     build_confusing_question_items,
     build_example_question_items,
     build_kana_question_items,
@@ -150,6 +153,17 @@ class QuizLogicTests(unittest.TestCase):
         self.assertTrue(state.won)
         self.assertTrue(state.finished)
         self.assertFalse(state.lost)
+
+    def test_quiz_progress_tracks_streaks_without_storage(self):
+        progress = QuizProgress()
+
+        progress = advance_quiz_progress(progress, is_correct=True)
+        progress = advance_quiz_progress(progress, is_correct=True)
+        progress = advance_quiz_progress(progress, is_correct=False)
+
+        self.assertEqual(progress.correct, 2)
+        self.assertEqual(progress.streak, 0)
+        self.assertEqual(progress.best_streak, 2)
 
     def test_build_romaji_question_items_avoids_prompt_repeats(self):
         questions = build_romaji_question_items(get_kana("hiragana"), count=20, rng_seed=7)
@@ -288,6 +302,23 @@ class QuizLogicTests(unittest.TestCase):
             lines = store.summary_lines()
 
         self.assertEqual(lines, ("아직 학습 기록이 없습니다.",))
+
+    def test_learning_session_service_records_through_ports(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            wrong_store = WrongAnswerStore(Path(temp_dir) / "wrong.json")
+            history_store = StudyHistoryStore(Path(temp_dir) / "history.json")
+            service = LearningSessionService(wrong_store, history_store)
+
+            service.record_wrong_answer("し", "shi", "si")
+            service.record_session("히라가나", "romaji", correct=8, total=10)
+
+            misses = service.wrong_answer_data()
+            summary = service.study_history_summary()
+
+        self.assertEqual(misses["し"]["romaji"], "shi")
+        self.assertIsNotNone(summary)
+        self.assertEqual(summary.total_correct, 8)
+        self.assertEqual(summary.total_questions, 10)
 
 
 if __name__ == "__main__":
