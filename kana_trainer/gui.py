@@ -21,25 +21,17 @@ from .kana import (
 )
 from .navigation import (
     DEFAULT_QUESTION_COUNT,
-    KANA_QUESTION_COUNT,
     MAIN_MENU_OPTIONS,
     MenuOption,
     clamp_unlocked_level,
     max_selectable_kana_level,
 )
 from .application import (
-    build_confusing_question_items,
-    build_example_question_items,
     build_kana_question_items,
     build_multiple_choice,
     build_particle_meaning_choice,
-    build_particle_question_items,
     build_word_meaning_choice,
-    build_word_meaning_question_items,
-    build_romaji_question_items,
     choice_at_number,
-    collect_confusing_items,
-    collect_example_items,
     collect_word_meaning_items,
     find_entry_by_romaji,
     kana_choice_matches,
@@ -55,6 +47,16 @@ from .domain import (
     kana_level_mode,
 )
 from .ports import StudyHistoryRepository, WrongAnswerRepository
+from .practice import (
+    prepare_choice_session,
+    prepare_confusing_character_session,
+    prepare_example_romaji_session,
+    prepare_matching_session,
+    prepare_particle_meaning_session,
+    prepare_romaji_game_session,
+    prepare_word_meaning_game_session,
+    prepare_wrong_answer_review_session,
+)
 from .resources import read_resource_text
 from .session import LearningSessionService
 from .settings import MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, AppSettings, clamp_font_size, window_geometry
@@ -524,21 +526,20 @@ class KanaTrainerApp:
             )
 
     def start_romaji_quiz(self, title: str, entries: tuple[KanaEntry, ...], *, mode: str = "romaji") -> None:
-        question_count = min(KANA_QUESTION_COUNT, len(entries))
-        questions = tuple(build_kana_question_items(entries, count=question_count))
+        prepared = prepare_romaji_game_session(title, entries, mode=mode)
         self.session = QuizSession(
-            title=title,
-            mode=mode,
-            entries=entries,
-            count=question_count,
-            question_entries=questions,
-            lives=KANA_GAME_LIVES,
+            title=prepared.title,
+            mode=prepared.mode,
+            entries=prepared.entries,
+            count=prepared.count,
+            question_entries=prepared.question_entries,
+            lives=prepared.lives,
         )
         self.handler = self.handle_romaji_answer
         self.clear_output()
         self.set_option_buttons(())
-        self.write(title)
-        self.write(f"목표: {question_count}문제 전부 돌파", "muted")
+        self.write(prepared.title)
+        self.write(f"목표: {prepared.count}문제 전부 돌파", "muted")
         self.write(f"목숨: {KANA_GAME_LIVES}/{KANA_GAME_LIVES}", "muted")
         self.next_romaji_question()
 
@@ -549,19 +550,19 @@ class KanaTrainerApp:
         *,
         mode: str = "word",
     ) -> None:
-        questions = tuple(build_word_meaning_question_items(items, count=KANA_QUESTION_COUNT))
+        prepared = prepare_word_meaning_game_session(title, items, mode=mode)
         self.session = QuizSession(
-            title=title,
-            mode=mode,
+            title=prepared.title,
+            mode=prepared.mode,
             entries=(),
-            count=len(questions),
-            word_meaning_items=questions,
-            lives=KANA_GAME_LIVES,
+            count=prepared.count,
+            word_meaning_items=prepared.word_meaning_items,
+            lives=prepared.lives,
         )
         self.handler = self.handle_word_meaning_answer
         self.clear_output()
-        self.write(title)
-        self.write(f"목표: {len(questions)}문제 전부 돌파", "muted")
+        self.write(prepared.title)
+        self.write(f"목표: {prepared.count}문제 전부 돌파", "muted")
         self.write(f"목숨: {KANA_GAME_LIVES}/{KANA_GAME_LIVES}", "muted")
         self.next_word_meaning_question()
 
@@ -675,17 +676,17 @@ class KanaTrainerApp:
         self.next_romaji_question()
 
     def start_choice_quiz(self, title: str, entries: tuple[KanaEntry, ...], *, mode: str = "choice") -> None:
-        questions = tuple(build_romaji_question_items(entries, count=KANA_QUESTION_COUNT))
+        prepared = prepare_choice_session(title, entries, mode=mode)
         self.session = QuizSession(
-            title=title,
-            mode=mode,
-            entries=entries,
-            count=KANA_QUESTION_COUNT,
-            question_entries=questions,
+            title=prepared.title,
+            mode=prepared.mode,
+            entries=prepared.entries,
+            count=prepared.count,
+            question_entries=prepared.question_entries,
         )
         self.handler = self.handle_choice_answer
         self.clear_output()
-        self.write(title)
+        self.write(prepared.title)
         self.next_choice_question()
 
     def next_choice_question(self) -> None:
@@ -716,22 +717,17 @@ class KanaTrainerApp:
         self.next_choice_question()
 
     def start_matching_quiz(self, *, level: int | None = None, mode: str = "matching") -> None:
-        pairs = pair_by_romaji(level=level)
-        entries = tuple((item[0], romaji) for romaji, item in pairs.items())
-        questions = tuple(build_romaji_question_items(entries, count=KANA_QUESTION_COUNT))
-        title = "히라가나-가타카나 매칭"
-        if level is not None:
-            title = f"{title} Lv.{level} {get_kana_level_label(level)}"
+        prepared = prepare_matching_session(level=level, mode=mode)
         self.session = QuizSession(
-            title=title,
-            mode=mode,
-            entries=entries,
-            count=KANA_QUESTION_COUNT,
-            question_entries=questions,
+            title=prepared.title,
+            mode=prepared.mode,
+            entries=prepared.entries,
+            count=prepared.count,
+            question_entries=prepared.question_entries,
         )
         self.handler = self.handle_matching_answer
         self.clear_output()
-        self.write(title)
+        self.write(prepared.title)
         self.next_matching_question()
 
     def next_matching_question(self) -> None:
@@ -773,12 +769,16 @@ class KanaTrainerApp:
             return None
 
     def start_particle_meaning_quiz(self) -> None:
-        entries = tuple((str(item["particle"]), str(item["meaning"])) for item in get_particles())
-        questions = tuple(build_particle_question_items(get_particles(), count=DEFAULT_QUESTION_COUNT))
-        self.session = QuizSession(title="조사 뜻 맞히기", mode="particle", entries=entries, particle_items=questions)
+        prepared = prepare_particle_meaning_session()
+        self.session = QuizSession(
+            title=prepared.title,
+            mode=prepared.mode,
+            entries=prepared.entries,
+            particle_items=prepared.particle_items,
+        )
         self.handler = self.handle_particle_answer
         self.clear_output()
-        self.write("조사 뜻 맞히기")
+        self.write(prepared.title)
         self.next_particle_question()
 
     def next_particle_question(self) -> None:
@@ -810,16 +810,17 @@ class KanaTrainerApp:
         self.next_particle_question()
 
     def start_example_romaji_quiz(self) -> None:
-        questions = tuple(build_example_question_items(collect_example_items(), count=DEFAULT_QUESTION_COUNT))
-        entries = tuple(
-            (word, romaji)
-            for _category, _script_label, word, romaji, _reading, _meaning in questions
+        prepared = prepare_example_romaji_session()
+        self.session = QuizSession(
+            title=prepared.title,
+            mode=prepared.mode,
+            entries=prepared.entries,
+            example_items=prepared.example_items,
         )
-        self.session = QuizSession(title="예문 로마자 입력", mode="example", entries=entries, example_items=questions)
         self.handler = self.handle_example_answer
         self.clear_output()
         self.set_option_buttons(())
-        self.write("예문 로마자 입력")
+        self.write(prepared.title)
         self.next_example_question()
 
     def next_example_question(self) -> None:
@@ -853,15 +854,16 @@ class KanaTrainerApp:
         self.next_example_question()
 
     def start_confusing_character_quiz(self) -> None:
-        questions = tuple(build_confusing_question_items(collect_confusing_items(), count=DEFAULT_QUESTION_COUNT))
-        entries = tuple(
-            (symbol, romaji)
-            for _script_label, symbol, romaji, _other_symbol, _other_romaji, _note in questions
+        prepared = prepare_confusing_character_session()
+        self.session = QuizSession(
+            title=prepared.title,
+            mode=prepared.mode,
+            entries=prepared.entries,
+            confusing_items=prepared.confusing_items,
         )
-        self.session = QuizSession(title="헷갈리는 문자 선택", mode="confusing", entries=entries, confusing_items=questions)
         self.handler = self.handle_confusing_answer
         self.clear_output()
-        self.write("헷갈리는 문자 선택")
+        self.write(prepared.title)
         self.next_confusing_question()
 
     def next_confusing_question(self) -> None:
@@ -941,7 +943,8 @@ class KanaTrainerApp:
 
     def start_wrong_answer_review(self) -> None:
         entries = self.learning_service.wrong_answer_entries()
-        if not entries:
+        prepared = prepare_wrong_answer_review_session(entries)
+        if prepared is None:
             self.clear_output()
             self.set_option_buttons((("", "메뉴로 돌아가기"),))
             self.write("아직 오답 기록이 없습니다.")
@@ -950,18 +953,16 @@ class KanaTrainerApp:
             self.handler = lambda _value: self.show_main_menu()
             return
         self.session = QuizSession(
-            title="오답 복습",
-            mode="romaji",
-            entries=entries,
-            count=min(DEFAULT_QUESTION_COUNT, len(entries)),
-            question_entries=tuple(
-                build_kana_question_items(entries, count=min(DEFAULT_QUESTION_COUNT, len(entries)))
-            ),
+            title=prepared.title,
+            mode=prepared.mode,
+            entries=prepared.entries,
+            count=prepared.count,
+            question_entries=prepared.question_entries,
         )
         self.handler = self.handle_romaji_answer
         self.clear_output()
         self.set_option_buttons(())
-        self.write("오답 복습")
+        self.write(prepared.title)
         self.next_romaji_question()
 
     def show_wrong_answer_summary(self) -> None:

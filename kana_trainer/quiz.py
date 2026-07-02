@@ -38,6 +38,18 @@ from .domain import (
     kana_level_mode,
     normalize_romaji,
 )
+from .practice import (
+    PreparedQuizSession,
+    prepare_choice_session,
+    prepare_confusing_character_session,
+    prepare_example_romaji_session,
+    prepare_matching_session,
+    prepare_particle_meaning_session,
+    prepare_romaji_game_session,
+    prepare_romaji_practice_session,
+    prepare_word_meaning_game_session,
+    prepare_wrong_answer_review_session,
+)
 from .session import LearningSessionService, QuizProgress, advance_quiz_progress
 from .storage import StudyHistoryStore, WrongAnswerStore
 
@@ -50,6 +62,7 @@ __all__ = [
     "LearningSessionService",
     "ParticleItem",
     "ParticleMeaningChoice",
+    "PreparedQuizSession",
     "Prompt",
     "QuizProgress",
     "ROMAJI_ALIASES",
@@ -79,5 +92,14 @@ __all__ = [
     "kana_choice_matches",
     "kana_level_mode",
     "normalize_romaji",
+    "prepare_choice_session",
+    "prepare_confusing_character_session",
+    "prepare_example_romaji_session",
+    "prepare_matching_session",
+    "prepare_particle_meaning_session",
+    "prepare_romaji_game_session",
+    "prepare_romaji_practice_session",
+    "prepare_word_meaning_game_session",
+    "prepare_wrong_answer_review_session",
     "random_prompt",
 ]

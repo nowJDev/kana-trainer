@@ -19,7 +19,7 @@ class CliRomajiGameTests(unittest.TestCase):
             output = io.StringIO()
 
             with (
-                patch("kana_trainer.cli.build_kana_question_items", return_value=list(entries)),
+                patch("kana_trainer.practice.build_kana_question_items", return_value=list(entries)),
                 patch("builtins.input", side_effect=["a", "i"]),
                 redirect_stdout(output),
             ):
@@ -66,7 +66,7 @@ class CliRomajiGameTests(unittest.TestCase):
             output = io.StringIO()
 
             with (
-                patch("kana_trainer.cli.build_word_meaning_question_items", return_value=list(items[:2])),
+                patch("kana_trainer.practice.build_word_meaning_question_items", return_value=list(items[:2])),
                 patch("kana_trainer.cli.build_word_meaning_choice", side_effect=[["오늘/오늘날; 今日", "사진", "여행", "차"], ["사진", "차", "여행", "오늘/오늘날; 今日"]]),
                 patch("builtins.input", side_effect=["1", "1"]),
                 redirect_stdout(output),

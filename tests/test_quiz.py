@@ -19,6 +19,7 @@ from kana_trainer.quiz import (
     KANA_GAME_LIVES,
     KanaGameState,
     LearningSessionService,
+    PreparedQuizSession,
     QuizProgress,
     StudyHistoryStore,
     WrongAnswerStore,
@@ -40,6 +41,9 @@ from kana_trainer.quiz import (
     find_entry_by_romaji,
     is_correct_romaji,
     kana_choice_matches,
+    prepare_romaji_game_session,
+    prepare_word_meaning_game_session,
+    prepare_wrong_answer_review_session,
 )
 
 
@@ -164,6 +168,28 @@ class QuizLogicTests(unittest.TestCase):
         self.assertEqual(progress.correct, 2)
         self.assertEqual(progress.streak, 0)
         self.assertEqual(progress.best_streak, 2)
+
+    def test_prepare_romaji_game_session_caps_count_and_sets_lives(self):
+        entries = (("あ", "a"), ("い", "i"))
+
+        session = prepare_romaji_game_session("히라가나", entries, count=20)
+
+        self.assertIsInstance(session, PreparedQuizSession)
+        self.assertEqual(session.count, 2)
+        self.assertEqual(session.lives, KANA_GAME_LIVES)
+        self.assertEqual(len(session.question_entries), 2)
+
+    def test_prepare_word_meaning_game_session_uses_available_question_count(self):
+        items = collect_word_meaning_items("hiragana")
+
+        session = prepare_word_meaning_game_session("히라가나 Lv.4", items, count=20)
+
+        self.assertEqual(session.count, 20)
+        self.assertEqual(len(session.word_meaning_items), 20)
+        self.assertEqual(session.entries, ())
+
+    def test_prepare_wrong_answer_review_session_returns_none_without_entries(self):
+        self.assertIsNone(prepare_wrong_answer_review_session(()))
 
     def test_build_romaji_question_items_avoids_prompt_repeats(self):
         questions = build_romaji_question_items(get_kana("hiragana"), count=20, rng_seed=7)
