@@ -25,8 +25,6 @@ from .application import (
 from .domain import (
     KANA_GAME_LIVES,
     MAX_KANA_LEVEL,
-    KanaGameState,
-    advance_kana_game_state,
     is_correct_romaji,
     kana_level_mode,
 )
@@ -50,6 +48,7 @@ from .practice import (
     prepare_word_meaning_game_session,
     prepare_wrong_answer_review_session,
 )
+from .presenter import QuizSession, submit_romaji_answer, submit_word_meaning_answer
 from .resources import read_resource_text
 from .session import LearningSessionService, QuizProgress, advance_quiz_progress
 from .terminal import clear_screen, input_prompt, pause_if_interactive
@@ -127,29 +126,42 @@ def run_romaji_game(
 ) -> None:
     service = build_learning_service(store, history_store)
     session = prepare_romaji_game_session(title, entries, count=count, mode=mode)
-    question_count = session.count
-    state = KanaGameState(total=question_count)
+    presenter_session = QuizSession(
+        title=session.title,
+        mode=session.mode,
+        entries=session.entries,
+        count=session.count,
+        question_entries=session.question_entries,
+        lives=session.lives,
+    )
+    question_count = presenter_session.count
     print(f"\n{title}")
     print(f"목표: {question_count}문제 전부 돌파")
-    print(f"목숨: {state.lives}/{KANA_GAME_LIVES}")
+    print(f"목숨: {presenter_session.lives}/{KANA_GAME_LIVES}")
 
     for index, (symbol, romaji) in enumerate(session.question_entries, start=1):
-        print(f"\n문제 {index}/{question_count} | 목숨 {state.lives}/{KANA_GAME_LIVES}")
-        is_correct = ask_question(symbol, romaji, service)
-        state = advance_kana_game_state(state, is_correct=is_correct)
-        if is_correct:
-            print(f"연속 정답: {state.streak}")
+        presenter_session.index = index
+        presenter_session.expected_symbol = symbol
+        presenter_session.expected_romaji = romaji
+        print(f"\n문제 {index}/{question_count} | 목숨 {presenter_session.lives}/{KANA_GAME_LIVES}")
+        answer = input(input_prompt(f"{symbol} 의 읽는 법은?"))
+        result = submit_romaji_answer(presenter_session, answer)
+        if result.is_correct:
+            print("정답.")
+            print(f"연속 정답: {presenter_session.streak}")
         else:
-            print(f"남은 목숨: {state.lives}/{KANA_GAME_LIVES}")
-        if state.finished:
+            print(f"오답. 정답은 {result.correct_answer}.")
+            service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
+            print(f"남은 목숨: {presenter_session.lives}/{KANA_GAME_LIVES}")
+        if result.finished:
             break
 
-    if state.won:
+    if (presenter_session.lives or 0) > 0 and presenter_session.index >= question_count:
         print("\n게임 승리. 모든 문제를 끝까지 돌파했습니다.")
-    elif state.lost:
+    elif (presenter_session.lives or 0) <= 0:
         print("\n게임 종료. 목숨이 모두 사라졌습니다.")
-    print(f"결과: {state.correct}/{question_count} 정답, 최고 연속 정답 {state.best_streak}.")
-    service.record_session(session.title, session.mode, correct=state.correct, total=question_count)
+    print(f"결과: {presenter_session.correct}/{question_count} 정답, 최고 연속 정답 {presenter_session.best_streak}.")
+    service.record_session(session.title, session.mode, correct=presenter_session.correct, total=question_count)
 
 
 def run_choice_quiz(
@@ -196,39 +208,49 @@ def run_word_meaning_game(
 ) -> None:
     service = build_learning_service(store, history_store)
     session = prepare_word_meaning_game_session(title, items, count=count, mode=mode)
+    presenter_session = QuizSession(
+        title=session.title,
+        mode=session.mode,
+        entries=session.entries,
+        count=session.count,
+        word_meaning_items=session.word_meaning_items,
+        lives=session.lives,
+    )
     questions = session.word_meaning_items
-    state = KanaGameState(total=session.count)
     print(f"\n{title}")
-    print(f"목표: {state.total}문제 전부 돌파")
-    print(f"목숨: {state.lives}/{KANA_GAME_LIVES}")
+    print(f"목표: {presenter_session.count}문제 전부 돌파")
+    print(f"목숨: {presenter_session.lives}/{KANA_GAME_LIVES}")
 
     for index, (word, romaji, reading, meaning) in enumerate(questions, start=1):
         choices = build_word_meaning_choice(meaning, items)
-        print(f"\n문제 {index}/{state.total} | 목숨 {state.lives}/{KANA_GAME_LIVES}")
+        presenter_session.index = index
+        presenter_session.expected_symbol = word
+        presenter_session.expected_romaji = meaning
+        presenter_session.choices = choices
+        print(f"\n문제 {index}/{presenter_session.count} | 목숨 {presenter_session.lives}/{KANA_GAME_LIVES}")
         print(f"{word} 의 뜻은?")
         print(f"읽기 힌트: {reading} / {romaji}")
         for choice_index, choice_meaning in enumerate(choices, start=1):
             print(f"{choice_index}. {choice_meaning}")
 
         answer = input("> ").strip()
-        is_correct = choice_at_number(answer, choices) == meaning
-        state = advance_kana_game_state(state, is_correct=is_correct)
-        if is_correct:
+        result = submit_word_meaning_answer(presenter_session, answer)
+        if result.is_correct:
             print("정답.")
-            print(f"연속 정답: {state.streak}")
+            print(f"연속 정답: {presenter_session.streak}")
         else:
-            service.record_wrong_answer(word, meaning, answer)
-            print(f"오답. 정답은 {meaning}.")
-            print(f"남은 목숨: {state.lives}/{KANA_GAME_LIVES}")
-        if state.finished:
+            service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
+            print(f"오답. 정답은 {result.correct_answer}.")
+            print(f"남은 목숨: {presenter_session.lives}/{KANA_GAME_LIVES}")
+        if result.finished:
             break
 
-    if state.won:
+    if (presenter_session.lives or 0) > 0 and presenter_session.index >= presenter_session.count:
         print("\n게임 승리. 모든 단어를 끝까지 돌파했습니다.")
-    elif state.lost:
+    elif (presenter_session.lives or 0) <= 0:
         print("\n게임 종료. 목숨이 모두 사라졌습니다.")
-    print(f"결과: {state.correct}/{state.total} 정답, 최고 연속 정답 {state.best_streak}.")
-    service.record_session(session.title, session.mode, correct=state.correct, total=state.total)
+    print(f"결과: {presenter_session.correct}/{presenter_session.count} 정답, 최고 연속 정답 {presenter_session.best_streak}.")
+    service.record_session(session.title, session.mode, correct=presenter_session.correct, total=presenter_session.count)
 
 
 def run_matching_quiz(

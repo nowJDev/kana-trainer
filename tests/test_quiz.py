@@ -17,6 +17,7 @@ from kana_trainer.kana import (
 )
 from kana_trainer.application import collect_example_items as collect_example_items_from_content
 from kana_trainer.practice import prepare_particle_meaning_session as prepare_particle_meaning_session_with_content
+from kana_trainer.presenter import QuizSession, submit_choice_answer, submit_romaji_answer, submit_word_meaning_answer
 from kana_trainer.quiz import (
     KANA_GAME_LIVES,
     KanaGameState,
@@ -400,6 +401,64 @@ class QuizLogicTests(unittest.TestCase):
         self.assertIsNotNone(summary)
         self.assertEqual(summary.total_correct, 8)
         self.assertEqual(summary.total_questions, 10)
+
+    def test_presenter_romaji_answer_updates_game_state(self):
+        session = QuizSession(
+            title="히라가나",
+            mode="romaji",
+            entries=(("あ", "a"),),
+            count=2,
+            index=1,
+            expected_symbol="あ",
+            expected_romaji="a",
+            lives=KANA_GAME_LIVES,
+        )
+
+        result = submit_romaji_answer(session, "x")
+
+        self.assertFalse(result.is_correct)
+        self.assertEqual(result.correct_answer, "a")
+        self.assertEqual(result.wrong_symbol, "あ")
+        self.assertEqual(result.wrong_expected, "a")
+        self.assertEqual(session.lives, KANA_GAME_LIVES - 1)
+
+    def test_presenter_word_meaning_answer_finishes_when_lives_reach_zero(self):
+        session = QuizSession(
+            title="단어",
+            mode="word",
+            entries=(),
+            count=4,
+            index=3,
+            expected_symbol="きょう",
+            expected_romaji="오늘",
+            choices=["오늘", "내일", "사진", "여행"],
+            lives=1,
+        )
+
+        result = submit_word_meaning_answer(session, "2")
+
+        self.assertFalse(result.is_correct)
+        self.assertTrue(result.finished)
+        self.assertEqual(result.wrong_answer, "내일")
+        self.assertEqual(session.lives, 0)
+
+    def test_presenter_choice_answer_can_compare_symbols(self):
+        session = QuizSession(
+            title="매칭",
+            mode="matching",
+            entries=(("ア", "a"), ("イ", "i")),
+            count=1,
+            index=1,
+            expected_symbol="ア",
+            expected_romaji="a",
+            choices=[("ア", "a"), ("イ", "i")],
+        )
+
+        result = submit_choice_answer(session, "1", compare_symbol=True)
+
+        self.assertTrue(result.is_correct)
+        self.assertTrue(result.finished)
+        self.assertEqual(session.correct, 1)
 
 
 if __name__ == "__main__":

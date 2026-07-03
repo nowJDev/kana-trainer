@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import tkinter as tk
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from tkinter import font, scrolledtext, ttk
 from typing import Callable
 
@@ -13,7 +13,6 @@ from .composition import (
     create_wrong_answer_store,
 )
 from .navigation import (
-    DEFAULT_QUESTION_COUNT,
     MAIN_MENU_OPTIONS,
     MenuOption,
     clamp_unlocked_level,
@@ -24,21 +23,14 @@ from .application import (
     build_multiple_choice,
     build_particle_meaning_choice,
     build_word_meaning_choice,
-    choice_at_number,
     collect_word_meaning_items,
     find_entry_by_romaji,
-    kana_choice_matches,
 )
 from .domain import (
-    ConfusingItem,
-    ExampleItem,
     KANA_GAME_LIVES,
     MAX_KANA_LEVEL,
     KanaEntry,
-    KanaGameState,
     WordMeaningItem,
-    advance_kana_game_state,
-    is_correct_romaji,
     kana_level_mode,
 )
 from .ports import KanaContentRepository, StudyHistoryRepository, WrongAnswerRepository
@@ -52,6 +44,7 @@ from .practice import (
     prepare_word_meaning_game_session,
     prepare_wrong_answer_review_session,
 )
+from .presenter import QuizSession, submit_choice_answer, submit_romaji_answer, submit_word_meaning_answer
 from .resources import read_resource_text
 from .session import LearningSessionService
 from .settings import MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, AppSettings, SettingsStore, clamp_font_size, window_geometry
@@ -105,28 +98,6 @@ def choose_display_font(available_fonts: tuple[str, ...]) -> str:
 
 def choose_ui_font_family(display_font: str) -> str:
     return display_font
-
-
-@dataclass
-class QuizSession:
-    title: str
-    mode: str
-    entries: tuple[KanaEntry, ...]
-    count: int = DEFAULT_QUESTION_COUNT
-    index: int = 0
-    correct: int = 0
-    streak: int = 0
-    best_streak: int = 0
-    expected_symbol: str = ""
-    expected_romaji: str = ""
-    choices: list[KanaEntry] | list[str] | None = None
-    question_entries: tuple[KanaEntry, ...] = ()
-    confusing_items: tuple[ConfusingItem, ...] = ()
-    current_hint: str = ""
-    particle_items: tuple[dict[str, object], ...] = ()
-    example_items: tuple[ExampleItem, ...] = ()
-    word_meaning_items: tuple[WordMeaningItem, ...] = ()
-    lives: int | None = None
 
 
 class KanaTrainerApp:
@@ -590,29 +561,15 @@ class KanaTrainerApp:
 
     def handle_word_meaning_answer(self, value: str) -> None:
         session = self.require_session()
-        picked = choice_at_number(value, session.choices or ())
-        is_correct = picked == session.expected_romaji
-        state = KanaGameState(
-            total=session.count,
-            lives=session.lives or 0,
-            correct=session.correct,
-            answered=session.index - 1,
-            streak=session.streak,
-            best_streak=session.best_streak,
-        )
-        state = advance_kana_game_state(state, is_correct=is_correct)
-        session.correct = state.correct
-        session.streak = state.streak
-        session.best_streak = state.best_streak
-        session.lives = state.lives
-        if is_correct:
+        result = submit_word_meaning_answer(session, value)
+        if result.is_correct:
             self.write("정답.", "good")
             self.write(f"연속 정답: {session.streak}", "muted")
         else:
-            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, str(picked or value))
-            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_romaji, "answer"), (".", "bad")))
+            self.learning_service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
+            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (result.correct_answer, "answer"), (".", "bad")))
             self.write(f"남은 목숨: {session.lives}/{KANA_GAME_LIVES}", "bad" if session.lives <= 1 else "muted")
-        if state.finished:
+        if result.finished:
             self.finish_session()
             return
         self.next_word_meaning_question()
@@ -635,46 +592,16 @@ class KanaTrainerApp:
 
     def handle_romaji_answer(self, value: str) -> None:
         session = self.require_session()
-        is_correct = is_correct_romaji(value, session.expected_romaji)
-        if session.lives is not None:
-            self.handle_romaji_game_answer(value, is_correct)
-            return
-
-        if is_correct:
-            session.correct += 1
-            session.streak += 1
-            session.best_streak = max(session.best_streak, session.streak)
+        result = submit_romaji_answer(session, value)
+        if result.is_correct:
             self.write("정답.", "good")
             self.write(f"연속 정답: {session.streak}", "muted")
         else:
-            session.streak = 0
-            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, value)
-            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_romaji, "answer"), (".", "bad")))
-        self.next_romaji_question()
-
-    def handle_romaji_game_answer(self, value: str, is_correct: bool) -> None:
-        session = self.require_session()
-        state = KanaGameState(
-            total=session.count,
-            lives=session.lives or 0,
-            correct=session.correct,
-            answered=session.index - 1,
-            streak=session.streak,
-            best_streak=session.best_streak,
-        )
-        state = advance_kana_game_state(state, is_correct=is_correct)
-        session.correct = state.correct
-        session.streak = state.streak
-        session.best_streak = state.best_streak
-        session.lives = state.lives
-        if is_correct:
-            self.write("정답.", "good")
-            self.write(f"연속 정답: {session.streak}", "muted")
-        else:
-            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, value)
-            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_romaji, "answer"), (".", "bad")))
-            self.write(f"남은 목숨: {session.lives}/{KANA_GAME_LIVES}", "bad" if session.lives <= 1 else "muted")
-        if state.finished:
+            self.learning_service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
+            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (result.correct_answer, "answer"), (".", "bad")))
+            if session.lives is not None:
+                self.write(f"남은 목숨: {session.lives}/{KANA_GAME_LIVES}", "bad" if session.lives <= 1 else "muted")
+        if result.finished:
             self.finish_session()
             return
         self.next_romaji_question()
@@ -712,12 +639,15 @@ class KanaTrainerApp:
 
     def handle_choice_answer(self, value: str) -> None:
         session = self.require_session()
-        if self.is_expected_choice(value, session):
-            session.correct += 1
+        result = submit_choice_answer(session, value)
+        if result.is_correct:
             self.write("정답.", "good")
         else:
-            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, value)
-            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_romaji, "answer"), (".", "bad")))
+            self.learning_service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
+            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (result.correct_answer, "answer"), (".", "bad")))
+        if result.finished:
+            self.finish_session()
+            return
         self.next_choice_question()
 
     def start_matching_quiz(self, *, level: int | None = None, mode: str = "matching") -> None:
@@ -755,12 +685,15 @@ class KanaTrainerApp:
 
     def handle_matching_answer(self, value: str) -> None:
         session = self.require_session()
-        if self.is_expected_choice(value, session, compare_symbol=True):
-            session.correct += 1
+        result = submit_choice_answer(session, value, compare_symbol=True)
+        if result.is_correct:
             self.write("정답.", "good")
         else:
-            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, value)
-            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_symbol, "answer"), (".", "bad")))
+            self.learning_service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
+            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (result.correct_answer, "answer"), (".", "bad")))
+        if result.finished:
+            self.finish_session()
+            return
         self.next_matching_question()
 
     def matching_level_from_mode(self, mode: str) -> int | None:
@@ -806,11 +739,14 @@ class KanaTrainerApp:
 
     def handle_particle_answer(self, value: str) -> None:
         session = self.require_session()
-        if self.is_expected_choice(value, session):
-            session.correct += 1
+        result = submit_choice_answer(session, value)
+        if result.is_correct:
             self.write("정답.", "good")
         else:
-            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_romaji, "answer"), (".", "bad")))
+            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (result.correct_answer, "answer"), (".", "bad")))
+        if result.finished:
+            self.finish_session()
+            return
         self.next_particle_question()
 
     def start_example_romaji_quiz(self) -> None:
@@ -849,12 +785,15 @@ class KanaTrainerApp:
 
     def handle_example_answer(self, value: str) -> None:
         session = self.require_session()
-        if is_correct_romaji(value, session.expected_romaji):
-            session.correct += 1
+        result = submit_romaji_answer(session, value)
+        if result.is_correct:
             self.write("정답.", "good")
         else:
-            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, value)
-            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_romaji, "answer"), (".", "bad")))
+            self.learning_service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
+            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (result.correct_answer, "answer"), (".", "bad")))
+        if result.finished:
+            self.finish_session()
+            return
         self.next_example_question()
 
     def start_confusing_character_quiz(self) -> None:
@@ -901,25 +840,17 @@ class KanaTrainerApp:
 
     def handle_confusing_answer(self, value: str) -> None:
         session = self.require_session()
-        if self.is_expected_choice(value, session, compare_symbol=True):
-            session.correct += 1
+        result = submit_choice_answer(session, value, compare_symbol=True)
+        if result.is_correct:
             self.write("정답.", "good")
         else:
-            self.learning_service.record_wrong_answer(session.expected_symbol, session.expected_romaji, value)
-            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (session.expected_symbol, "answer"), (".", "bad")))
+            self.learning_service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
+            self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (result.correct_answer, "answer"), (".", "bad")))
         self.write(f"힌트: {session.current_hint}", "muted")
+        if result.finished:
+            self.finish_session()
+            return
         self.next_confusing_question()
-
-    def is_expected_choice(self, value: str, session: QuizSession, *, compare_symbol: bool = False) -> bool:
-        if session.choices is None:
-            return False
-        return kana_choice_matches(
-            value,
-            session.choices,
-            expected_romaji=session.expected_romaji,
-            expected_symbol=session.expected_symbol,
-            compare_symbol=compare_symbol,
-        )
 
     def finish_session(self) -> None:
         session = self.require_session()
