@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from kana_trainer.cli import run_choice_quiz, run_romaji_game, run_word_meaning_game
+from kana_trainer.cli import run_choice_quiz, run_romaji_game, run_romaji_quiz, run_word_meaning_game
 from kana_trainer.quiz import LearningSessionService, StudyHistoryStore, WrongAnswerStore
 
 
@@ -104,6 +104,29 @@ class CliRomajiGameTests(unittest.TestCase):
         self.assertIn("정답.", output.getvalue())
         self.assertEqual(summary.total_correct, 1)
         self.assertEqual(summary.total_questions, 1)
+
+    def test_run_romaji_quiz_records_presenter_progress_and_wrong_answer(self):
+        entries = (("あ", "a"), ("い", "i"))
+        with tempfile.TemporaryDirectory() as temp_dir:
+            store = WrongAnswerStore(Path(temp_dir) / "wrong.json")
+            history_store = StudyHistoryStore(Path(temp_dir) / "history.json")
+            output = io.StringIO()
+
+            with (
+                patch("kana_trainer.practice.build_kana_question_items", return_value=list(entries)),
+                patch("builtins.input", side_effect=["a", "x"]),
+                redirect_stdout(output),
+            ):
+                run_romaji_quiz("오답 복습", entries, store, history_store=history_store, count=2)
+
+            misses = store.load()
+            summary = LearningSessionService(study_history=history_store).study_history_summary()
+
+        self.assertIsNotNone(summary)
+        self.assertIn("최고 연속 정답 1", output.getvalue())
+        self.assertEqual(misses["い"]["last_answer"], "x")
+        self.assertEqual(summary.total_correct, 1)
+        self.assertEqual(summary.total_questions, 2)
 
 
 if __name__ == "__main__":

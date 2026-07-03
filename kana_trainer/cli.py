@@ -23,7 +23,6 @@ from .application import (
 from .domain import (
     KANA_GAME_LIVES,
     MAX_KANA_LEVEL,
-    is_correct_romaji,
     kana_level_mode,
 )
 from .navigation import (
@@ -48,7 +47,7 @@ from .practice import (
 )
 from .presenter import QuizSession, submit_choice_answer, submit_romaji_answer, submit_word_meaning_answer
 from .resources import read_resource_text
-from .session import LearningSessionService, QuizProgress, advance_quiz_progress
+from .session import LearningSessionService
 from .terminal import clear_screen, input_prompt, pause_if_interactive
 
 
@@ -78,16 +77,6 @@ def build_content_repository(content: KanaContentRepository | None = None) -> Ka
     return content or create_kana_content_repository()
 
 
-def ask_question(symbol: str, romaji: str, service: LearningSessionService) -> bool:
-    answer = input(input_prompt(f"{symbol} 의 읽는 법은?"))
-    if is_correct_romaji(answer, romaji):
-        print("정답.")
-        return True
-    print(f"오답. 정답은 {romaji}.")
-    service.record_wrong_answer(symbol, romaji, answer)
-    return False
-
-
 def run_romaji_quiz(
     title: str,
     entries: tuple[tuple[str, str], ...],
@@ -99,18 +88,39 @@ def run_romaji_quiz(
 ) -> None:
     service = build_learning_service(store, history_store)
     session = prepare_romaji_practice_session(title, entries, count=count, mode=mode)
+    presenter_session = QuizSession(
+        title=session.title,
+        mode=session.mode,
+        entries=session.entries,
+        count=session.count,
+        question_entries=session.question_entries,
+    )
     print(f"\n{title}")
-    progress = QuizProgress()
 
-    for index, (symbol, romaji) in enumerate(session.question_entries, start=1):
-        print(f"\n문제 {index}/{session.count}")
-        is_correct = ask_question(symbol, romaji, service)
-        progress = advance_quiz_progress(progress, is_correct=is_correct)
-        if is_correct:
-            print(f"연속 정답: {progress.streak}")
+    for index, (symbol, romaji) in enumerate(presenter_session.question_entries, start=1):
+        presenter_session.index = index
+        presenter_session.expected_symbol = symbol
+        presenter_session.expected_romaji = romaji
+        print(f"\n문제 {index}/{presenter_session.count}")
+        answer = input(input_prompt(f"{symbol} 의 읽는 법은?"))
+        result = submit_romaji_answer(presenter_session, answer)
+        if result.is_correct:
+            print("정답.")
+            print(f"연속 정답: {result.streak}")
+        else:
+            print(f"오답. 정답은 {result.correct_answer}.")
+            service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
 
-    print(f"\n결과: {progress.correct}/{session.count} 정답, 최고 연속 정답 {progress.best_streak}.")
-    service.record_session(session.title, session.mode, correct=progress.correct, total=session.count)
+    print(
+        f"\n결과: {presenter_session.correct}/{presenter_session.count} 정답, "
+        f"최고 연속 정답 {presenter_session.best_streak}."
+    )
+    service.record_session(
+        presenter_session.title,
+        presenter_session.mode,
+        correct=presenter_session.correct,
+        total=presenter_session.count,
+    )
 
 
 def run_romaji_game(
@@ -375,23 +385,40 @@ def run_example_romaji_quiz(
     content = build_content_repository(content)
     service = build_learning_service(store, history_store)
     session = prepare_example_romaji_session(content, count=count)
+    presenter_session = QuizSession(
+        title=session.title,
+        mode=session.mode,
+        entries=session.entries,
+        count=session.count,
+        example_items=session.example_items,
+    )
     print(f"\n{session.title}")
-    correct = 0
 
-    for index, (category, script_label, word, romaji, reading, meaning) in enumerate(session.example_items, start=1):
-        print(f"\n문제 {index}/{session.count}: [{script_label} {category}] {word}")
+    for index, (category, script_label, word, romaji, reading, meaning) in enumerate(
+        presenter_session.example_items,
+        start=1,
+    ):
+        presenter_session.index = index
+        presenter_session.expected_symbol = word
+        presenter_session.expected_romaji = romaji
+        print(f"\n문제 {index}/{presenter_session.count}: [{script_label} {category}] {word}")
         print(f"읽기 힌트: {reading}")
         print(f"뜻: {meaning}")
         answer = input("> ").strip()
-        if is_correct_romaji(answer, romaji):
+        result = submit_romaji_answer(presenter_session, answer)
+        if result.is_correct:
             print("정답.")
-            correct += 1
         else:
-            print(f"오답. 정답은 {romaji}.")
-            service.record_wrong_answer(word, romaji, answer)
+            print(f"오답. 정답은 {result.correct_answer}.")
+            service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
 
-    print(f"\n결과: {correct}/{session.count} 정답.")
-    service.record_session(session.title, session.mode, correct=correct, total=session.count)
+    print(f"\n결과: {presenter_session.correct}/{presenter_session.count} 정답.")
+    service.record_session(
+        presenter_session.title,
+        presenter_session.mode,
+        correct=presenter_session.correct,
+        total=presenter_session.count,
+    )
 
 
 def run_confusing_character_quiz(
