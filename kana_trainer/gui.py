@@ -6,18 +6,15 @@ from dataclasses import dataclass, replace
 from tkinter import font, scrolledtext, ttk
 from typing import Callable
 
-from .composition import create_settings_store, create_study_history_store, create_wrong_answer_store
+from .composition import (
+    create_kana_content_repository,
+    create_settings_store,
+    create_study_history_store,
+    create_wrong_answer_store,
+)
 from .kana import (
     KanaEntry,
     MAX_KANA_LEVEL,
-    get_beginner_patterns,
-    get_confusing_pairs,
-    get_kana,
-    get_kana_level_label,
-    get_particles,
-    get_reading_examples,
-    get_sokuon_examples,
-    pair_by_romaji,
 )
 from .navigation import (
     DEFAULT_QUESTION_COUNT,
@@ -139,6 +136,7 @@ class KanaTrainerApp:
         self.root = root
         self.settings_store = create_settings_store()
         self.settings = self.settings_store.load()
+        self.content = create_kana_content_repository()
         self.store: WrongAnswerRepository = create_wrong_answer_store()
         self.history_store: StudyHistoryRepository = create_study_history_store()
         self.learning_service = LearningSessionService(self.store, self.history_store)
@@ -478,7 +476,7 @@ class KanaTrainerApp:
         options: list[MenuOption] = []
         for level in range(1, max_selectable_level + 1):
             status = "해금" if level <= unlocked_level else "잠김"
-            label_text = f"Lv.{level} {get_kana_level_label(level)} ({status})"
+            label_text = f"Lv.{level} {self.content.kana_level_label(level)} ({status})"
             self.write_menu_item(str(level), label_text)
             options.append((str(level), label_text))
         self.write_menu_item("0", "돌아가기")
@@ -503,11 +501,11 @@ class KanaTrainerApp:
             self.write("아직 잠긴 레벨입니다. 이전 레벨에서 80% 이상 정답을 기록하면 해금됩니다.", "bad")
             return
 
-        level_label = get_kana_level_label(level)
+        level_label = self.content.kana_level_label(level)
         if quiz_kind == "choice":
             self.start_choice_quiz(
                 f"{label} Lv.{level} {level_label}",
-                get_kana(script, level=level),
+                self.content.kana_entries(script, level=level),
                 mode=kana_level_mode(script, level, mode="choice"),
             )
         elif quiz_kind == "matching":
@@ -515,13 +513,13 @@ class KanaTrainerApp:
         elif level == 4:
             self.start_word_meaning_game(
                 f"{label} Lv.{level} {level_label}",
-                collect_word_meaning_items(script),
+                collect_word_meaning_items(script, self.content),
                 mode=kana_level_mode(script, level, mode="word"),
             )
         else:
             self.start_romaji_quiz(
                 f"{label} Lv.{level} {level_label}",
-                get_kana(script, level=level),
+                self.content.kana_entries(script, level=level),
                 mode=kana_level_mode(script, level),
             )
 
@@ -717,7 +715,7 @@ class KanaTrainerApp:
         self.next_choice_question()
 
     def start_matching_quiz(self, *, level: int | None = None, mode: str = "matching") -> None:
-        prepared = prepare_matching_session(level=level, mode=mode)
+        prepared = prepare_matching_session(self.content, level=level, mode=mode)
         self.session = QuizSession(
             title=prepared.title,
             mode=prepared.mode,
@@ -736,7 +734,7 @@ class KanaTrainerApp:
             self.finish_session()
             return
         session.index += 1
-        pairs = pair_by_romaji(level=self.matching_level_from_mode(session.mode))
+        pairs = self.content.matching_pairs(level=self.matching_level_from_mode(session.mode))
         _symbol, romaji = session.question_entries[session.index - 1]
         hiragana, katakana = pairs[romaji]
         katakana_entries = tuple((item[1], key) for key, item in pairs.items())
@@ -769,7 +767,7 @@ class KanaTrainerApp:
             return None
 
     def start_particle_meaning_quiz(self) -> None:
-        prepared = prepare_particle_meaning_session()
+        prepared = prepare_particle_meaning_session(self.content)
         self.session = QuizSession(
             title=prepared.title,
             mode=prepared.mode,
@@ -793,7 +791,7 @@ class KanaTrainerApp:
         meaning = str(item["meaning"])
         session.expected_symbol = particle
         session.expected_romaji = meaning
-        session.choices = build_particle_meaning_choice(meaning, get_particles())
+        session.choices = build_particle_meaning_choice(meaning, self.content.particles())
         self.set_option_buttons(tuple((str(index), choice_meaning) for index, (_particle, choice_meaning) in enumerate(session.choices, start=1)))
         self.write("")
         self.write_segments(((f"문제 {session.index}/{session.count}: ", "question"), (particle, "kana"), (f"({reading})의 뜻은?", "question")))
@@ -810,7 +808,7 @@ class KanaTrainerApp:
         self.next_particle_question()
 
     def start_example_romaji_quiz(self) -> None:
-        prepared = prepare_example_romaji_session()
+        prepared = prepare_example_romaji_session(self.content)
         self.session = QuizSession(
             title=prepared.title,
             mode=prepared.mode,
@@ -854,7 +852,7 @@ class KanaTrainerApp:
         self.next_example_question()
 
     def start_confusing_character_quiz(self) -> None:
-        prepared = prepare_confusing_character_session()
+        prepared = prepare_confusing_character_session(self.content)
         self.session = QuizSession(
             title=prepared.title,
             mode=prepared.mode,
@@ -1015,24 +1013,24 @@ class KanaTrainerApp:
         label = "히라가나" if script == "hiragana" else "가타카나"
         self.clear_output()
         self.write(f"{label} 헷갈리는 쌍")
-        for left, right, note in get_confusing_pairs(script):
+        for left, right, note in self.content.confusing_pairs(script):
             self.write(f"- {left} / {right}: {note}")
 
         self.write("")
         self.write(f"{label} 촉음 예문")
-        for word, romaji, reading, meaning in get_sokuon_examples(script):
+        for word, romaji, reading, meaning in self.content.sokuon_examples(script):
             self.write(f"- {word}: {romaji}, {reading}, {meaning}")
 
         self.write("")
         self.write(f"{label} 읽기 예문")
-        for word, romaji, reading, meaning in get_reading_examples(script):
+        for word, romaji, reading, meaning in self.content.reading_examples(script):
             self.write(f"- {word}: {romaji}, {reading}, {meaning}")
         self.write_return_hint()
 
     def show_particle_reference(self) -> None:
         self.clear_output()
         self.write("조사")
-        for item in get_particles():
+        for item in self.content.particles():
             self.write(f"- {item['particle']} ({item['reading']}): {item['meaning']}")
             self.write(f"  {item['note']}")
             for example in item["examples"]:
@@ -1040,7 +1038,7 @@ class KanaTrainerApp:
 
         self.write("")
         self.write("초보용 바로 써먹는 세트")
-        for pattern in get_beginner_patterns():
+        for pattern in self.content.beginner_patterns():
             self.write(f"- {pattern}")
         self.write_return_hint()
 

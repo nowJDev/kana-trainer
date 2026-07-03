@@ -3,8 +3,36 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from .domain import StudyHistorySummary
-from .kana import KanaEntry
+from .domain import ConfusingItem, ExampleItem, KanaEntry, ParticleItem, StudyHistorySummary, WordMeaningItem
+
+
+class KanaContentRepository(Protocol):
+    def kana_entries(self, script: str, *, level: int | None = None) -> tuple[KanaEntry, ...]:
+        ...
+
+    def kana_level_label(self, level: int) -> str:
+        ...
+
+    def matching_pairs(self, *, level: int | None = None) -> dict[str, tuple[str, str]]:
+        ...
+
+    def confusing_pairs(self, script: str) -> tuple[tuple[str, str, str], ...]:
+        ...
+
+    def reading_examples(self, script: str) -> tuple[tuple[str, str, str, str], ...]:
+        ...
+
+    def sokuon_examples(self, script: str) -> tuple[tuple[str, str, str, str], ...]:
+        ...
+
+    def word_meaning_examples(self, script: str) -> tuple[WordMeaningItem, ...]:
+        ...
+
+    def particles(self) -> tuple[ParticleItem, ...]:
+        ...
+
+    def beginner_patterns(self) -> tuple[str, ...]:
+        ...
 
 
 class WrongAnswerRepository(Protocol):

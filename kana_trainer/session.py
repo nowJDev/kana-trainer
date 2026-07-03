@@ -3,8 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .domain import StudyHistorySummary
-from .kana import KanaEntry
+from .domain import KanaEntry, StudyHistorySummary
 from .ports import StudyHistoryRepository, WrongAnswerRepository
 
 

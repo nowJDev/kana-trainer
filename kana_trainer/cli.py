@@ -6,22 +6,13 @@ import sys
 from pathlib import Path
 
 from .composition import (
+    create_kana_content_repository,
     create_study_history_store,
     create_wrong_answer_store,
     default_history_path as composition_default_history_path,
     default_wrong_answer_path,
 )
-from .kana import (
-    MAX_KANA_LEVEL,
-    get_beginner_patterns,
-    get_confusing_pairs,
-    get_kana,
-    get_kana_level_label,
-    get_particles,
-    get_reading_examples,
-    get_sokuon_examples,
-    pair_by_romaji,
-)
+from .kana import MAX_KANA_LEVEL
 from .application import (
     build_kana_question_items,
     build_multiple_choice,
@@ -47,7 +38,7 @@ from .navigation import (
     clamp_unlocked_level,
     max_selectable_kana_level,
 )
-from .ports import StudyHistoryRepository, WrongAnswerRepository
+from .ports import KanaContentRepository, StudyHistoryRepository, WrongAnswerRepository
 from .practice import (
     prepare_choice_session,
     prepare_confusing_character_session,
@@ -84,6 +75,10 @@ def build_learning_service(
     history_store: StudyHistoryRepository | None = None,
 ) -> LearningSessionService:
     return LearningSessionService(wrong_answers=store, study_history=history_store)
+
+
+def build_content_repository(content: KanaContentRepository | None = None) -> KanaContentRepository:
+    return content or create_kana_content_repository()
 
 
 def ask_question(symbol: str, romaji: str, service: LearningSessionService) -> bool:
@@ -240,13 +235,15 @@ def run_matching_quiz(
     store: WrongAnswerRepository,
     *,
     history_store: StudyHistoryRepository | None = None,
+    content: KanaContentRepository | None = None,
     count: int = KANA_QUESTION_COUNT,
     level: int | None = None,
     mode: str = "matching",
 ) -> None:
+    content = build_content_repository(content)
     service = build_learning_service(store, history_store)
-    session = prepare_matching_session(level=level, count=count, mode=mode)
-    pairs = pair_by_romaji(level=level)
+    session = prepare_matching_session(content, level=level, count=count, mode=mode)
+    pairs = content.matching_pairs(level=level)
     print(f"\n{session.title}")
     correct = 0
 
@@ -273,11 +270,13 @@ def run_matching_quiz(
 def run_particle_meaning_quiz(
     *,
     history_store: StudyHistoryRepository | None = None,
+    content: KanaContentRepository | None = None,
     count: int = DEFAULT_QUESTION_COUNT,
 ) -> None:
+    content = build_content_repository(content)
     service = build_learning_service(history_store=history_store)
-    session = prepare_particle_meaning_session(count=count)
-    particles = get_particles()
+    session = prepare_particle_meaning_session(content, count=count)
+    particles = content.particles()
     print(f"\n{session.title}")
     correct = 0
 
@@ -306,10 +305,12 @@ def run_example_romaji_quiz(
     store: WrongAnswerRepository,
     *,
     history_store: StudyHistoryRepository | None = None,
+    content: KanaContentRepository | None = None,
     count: int = DEFAULT_QUESTION_COUNT,
 ) -> None:
+    content = build_content_repository(content)
     service = build_learning_service(store, history_store)
-    session = prepare_example_romaji_session(count=count)
+    session = prepare_example_romaji_session(content, count=count)
     print(f"\n{session.title}")
     correct = 0
 
@@ -333,10 +334,12 @@ def run_confusing_character_quiz(
     store: WrongAnswerRepository,
     *,
     history_store: StudyHistoryRepository | None = None,
+    content: KanaContentRepository | None = None,
     count: int = DEFAULT_QUESTION_COUNT,
 ) -> None:
+    content = build_content_repository(content)
     service = build_learning_service(store, history_store)
-    session = prepare_confusing_character_session(count=count)
+    session = prepare_confusing_character_session(content, count=count)
     print(f"\n{session.title}")
     correct = 0
 
@@ -380,8 +383,10 @@ def run_kana_level_menu(
     store: WrongAnswerRepository,
     history_store: StudyHistoryRepository,
     *,
+    content: KanaContentRepository | None = None,
     quiz_kind: str = "romaji",
 ) -> None:
+    content = build_content_repository(content)
     service = build_learning_service(store, history_store)
     while True:
         if quiz_kind == "matching":
@@ -394,7 +399,7 @@ def run_kana_level_menu(
         print(f"\n{label} 레벨 선택")
         for level in range(1, max_selectable_level + 1):
             status = "해금" if level <= unlocked_level else "잠김"
-            print(f"{level}. Lv.{level} {get_kana_level_label(level)} ({status})")
+            print(f"{level}. Lv.{level} {content.kana_level_label(level)} ({status})")
         print("0. 돌아가기")
         choice = input("> ").strip()
 
@@ -411,12 +416,12 @@ def run_kana_level_menu(
             pause_if_interactive()
             continue
 
-        level_label = get_kana_level_label(level)
+        level_label = content.kana_level_label(level)
         if quiz_kind == "choice":
             title = f"{label} 선택 Lv.{level} {level_label}"
             run_choice_quiz(
                 title,
-                get_kana(script, level=level),
+                content.kana_entries(script, level=level),
                 store,
                 history_store=history_store,
                 mode=kana_level_mode(script, level, mode="choice"),
@@ -425,6 +430,7 @@ def run_kana_level_menu(
             run_matching_quiz(
                 store,
                 history_store=history_store,
+                content=content,
                 level=level,
                 mode=f"matching:level{level}",
             )
@@ -432,7 +438,7 @@ def run_kana_level_menu(
             title = f"{label} Lv.{level} {level_label}"
             run_word_meaning_game(
                 title,
-                collect_word_meaning_items(script),
+                collect_word_meaning_items(script, content),
                 store,
                 history_store=history_store,
                 mode=kana_level_mode(script, level, mode="word"),
@@ -441,7 +447,7 @@ def run_kana_level_menu(
             title = f"{label} Lv.{level} {level_label}"
             run_romaji_game(
                 title,
-                get_kana(script, level=level),
+                content.kana_entries(script, level=level),
                 store,
                 history_store=history_store,
                 mode=kana_level_mode(script, level),
@@ -469,31 +475,33 @@ def print_study_history_summary(history_store: StudyHistoryRepository) -> None:
         print(line)
 
 
-def print_reference_for_script(script: str) -> None:
+def print_reference_for_script(script: str, content: KanaContentRepository | None = None) -> None:
+    content = build_content_repository(content)
     label = "히라가나" if script == "hiragana" else "가타카나"
     print(f"\n{label} 헷갈리는 쌍")
-    for left, right, note in get_confusing_pairs(script):
+    for left, right, note in content.confusing_pairs(script):
         print(f"- {left} / {right}: {note}")
 
     print(f"\n{label} 촉음 예문")
-    for word, romaji, reading, meaning in get_sokuon_examples(script):
+    for word, romaji, reading, meaning in content.sokuon_examples(script):
         print(f"- {word}: {romaji}, {reading}, {meaning}")
 
     print(f"\n{label} 읽기 예문")
-    for word, romaji, reading, meaning in get_reading_examples(script):
+    for word, romaji, reading, meaning in content.reading_examples(script):
         print(f"- {word}: {romaji}, {reading}, {meaning}")
 
 
-def print_particle_reference() -> None:
+def print_particle_reference(content: KanaContentRepository | None = None) -> None:
+    content = build_content_repository(content)
     print("\n조사")
-    for item in get_particles():
+    for item in content.particles():
         print(f"- {item['particle']} ({item['reading']}): {item['meaning']}")
         print(f"  {item['note']}")
         for example in item["examples"]:
             print(f"  예: {example}")
 
     print("\n초보용 바로 써먹는 세트")
-    for pattern in get_beginner_patterns():
+    for pattern in content.beginner_patterns():
         print(f"- {pattern}")
 
 
@@ -507,6 +515,7 @@ def print_original_markdown() -> None:
 
 
 def run_reference_menu() -> None:
+    content = create_kana_content_repository()
     while True:
         clear_screen()
         print("\n참고 자료")
@@ -518,13 +527,13 @@ def run_reference_menu() -> None:
         choice = input("> ").strip()
 
         if choice == "1":
-            print_reference_for_script("hiragana")
+            print_reference_for_script("hiragana", content)
             pause_if_interactive()
         elif choice == "2":
-            print_reference_for_script("katakana")
+            print_reference_for_script("katakana", content)
             pause_if_interactive()
         elif choice == "3":
-            print_particle_reference()
+            print_particle_reference(content)
             pause_if_interactive()
         elif choice == "4":
             print_original_markdown()
@@ -536,12 +545,13 @@ def run_reference_menu() -> None:
 
 
 def run_demo() -> None:
+    content = create_kana_content_repository()
     print("かな Trainer 데모")
     print("문제: し 의 읽는 법은?")
     print("> shi")
     print("정답.")
     print("문제: ka 에 해당하는 문자는?")
-    choices = build_multiple_choice("ka", get_kana("hiragana"), rng_seed=7)
+    choices = build_multiple_choice("ka", content.kana_entries("hiragana"), rng_seed=7)
     for index, (symbol, _romaji) in enumerate(choices, start=1):
         print(f"{index}. {symbol}")
 
@@ -550,6 +560,7 @@ def run_menu() -> None:
     configure_stdio()
     store = create_wrong_answer_store()
     history_store = create_study_history_store()
+    content = create_kana_content_repository()
 
     while True:
         clear_screen()
@@ -559,17 +570,17 @@ def run_menu() -> None:
         choice = input("> ").strip()
 
         if choice == "1":
-            run_kana_level_menu("hiragana", "히라가나", store, history_store)
+            run_kana_level_menu("hiragana", "히라가나", store, history_store, content=content)
         elif choice == "2":
-            run_kana_level_menu("katakana", "가타카나", store, history_store)
+            run_kana_level_menu("katakana", "가타카나", store, history_store, content=content)
         elif choice == "3":
-            run_kana_level_menu("matching", "히라가나-가타카나 매칭", store, history_store, quiz_kind="matching")
+            run_kana_level_menu("matching", "히라가나-가타카나 매칭", store, history_store, content=content, quiz_kind="matching")
         elif choice == "4":
-            run_kana_level_menu("hiragana", "히라가나 4지선다", store, history_store, quiz_kind="choice")
+            run_kana_level_menu("hiragana", "히라가나 4지선다", store, history_store, content=content, quiz_kind="choice")
         elif choice == "5":
-            run_particle_meaning_quiz(history_store=history_store)
+            run_particle_meaning_quiz(history_store=history_store, content=content)
         elif choice == "6":
-            run_confusing_character_quiz(store, history_store=history_store)
+            run_confusing_character_quiz(store, history_store=history_store, content=content)
         elif choice == "7":
             run_wrong_answer_review(store, history_store=history_store)
         elif choice == "8":

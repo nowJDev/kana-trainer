@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+from .content import StaticKanaContentRepository
 from .settings import SettingsStore
 from .storage import StudyHistoryStore, WrongAnswerStore
 
@@ -36,3 +37,7 @@ def create_study_history_store() -> StudyHistoryStore:
 
 def create_settings_store() -> SettingsStore:
     return SettingsStore(default_settings_path())
+
+
+def create_kana_content_repository() -> StaticKanaContentRepository:
+    return StaticKanaContentRepository()

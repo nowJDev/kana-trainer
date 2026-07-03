@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+KanaEntry = tuple[str, str]
 ConfusingItem = tuple[str, str, str, str, str, str]
 ExampleItem = tuple[str, str, str, str, str, str]
 WordMeaningItem = tuple[str, str, str, str]

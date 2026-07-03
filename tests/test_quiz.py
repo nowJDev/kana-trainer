@@ -15,6 +15,8 @@ from kana_trainer.kana import (
     get_sokuon_examples,
     pair_by_romaji,
 )
+from kana_trainer.application import collect_example_items as collect_example_items_from_content
+from kana_trainer.practice import prepare_particle_meaning_session as prepare_particle_meaning_session_with_content
 from kana_trainer.quiz import (
     KANA_GAME_LIVES,
     KanaGameState,
@@ -45,6 +47,44 @@ from kana_trainer.quiz import (
     prepare_word_meaning_game_session,
     prepare_wrong_answer_review_session,
 )
+
+
+class FakeKanaContent:
+    def kana_entries(self, script, *, level=None):
+        if script == "hiragana":
+            return (("あ", "a"), ("い", "i"))
+        return (("ア", "a"), ("イ", "i"))
+
+    def kana_level_label(self, level):
+        return f"fake-level-{level}"
+
+    def matching_pairs(self, *, level=None):
+        return {"a": ("あ", "ア"), "i": ("い", "イ")}
+
+    def confusing_pairs(self, script):
+        if script == "hiragana":
+            return (("あ", "い", "fake hiragana note"),)
+        return (("ア", "イ", "fake katakana note"),)
+
+    def reading_examples(self, script):
+        return ((f"{script}-read", "read", "리드", "읽기"),)
+
+    def sokuon_examples(self, script):
+        return ((f"{script}-sokuon", "sokuon", "촉온", "촉음"),)
+
+    def word_meaning_examples(self, script):
+        return ((f"{script}-word", "word", "워드", "단어"),)
+
+    def particles(self):
+        return (
+            {"particle": "p1", "meaning": "m1"},
+            {"particle": "p2", "meaning": "m2"},
+            {"particle": "p3", "meaning": "m3"},
+            {"particle": "p4", "meaning": "m4"},
+        )
+
+    def beginner_patterns(self):
+        return ("fake pattern",)
 
 
 class KanaDataTests(unittest.TestCase):
@@ -210,12 +250,25 @@ class QuizLogicTests(unittest.TestCase):
         self.assertEqual(len(questions), 10)
         self.assertEqual(len({str(item["particle"]) for item in questions}), 10)
 
+    def test_prepare_particle_meaning_session_uses_injected_content_port(self):
+        session = prepare_particle_meaning_session_with_content(FakeKanaContent(), count=2)
+
+        self.assertEqual(session.title, "조사 뜻 맞히기")
+        self.assertEqual(session.entries, (("p1", "m1"), ("p2", "m2"), ("p3", "m3"), ("p4", "m4")))
+        self.assertEqual(len(session.particle_items), 2)
+
     def test_collect_example_items_includes_reading_and_sokuon_examples(self):
         examples = collect_example_items()
 
         self.assertEqual(len(examples), 18)
         self.assertIn(("읽기", "히라가나", "きょう", "kyou", "쿄우", "오늘/오늘날; 今日"), examples)
         self.assertIn(("촉음", "가타카나", "ガッコウ", "gakkou", "가(ㄲ)꼬우", "학교"), examples)
+
+    def test_collect_example_items_uses_injected_content_port(self):
+        examples = collect_example_items_from_content(FakeKanaContent())
+
+        self.assertIn(("읽기", "히라가나", "hiragana-read", "read", "리드", "읽기"), examples)
+        self.assertIn(("촉음", "가타카나", "katakana-sokuon", "sokuon", "촉온", "촉음"), examples)
 
     def test_build_example_question_items_avoids_repeats_within_pool_size(self):
         questions = build_example_question_items(collect_example_items(), count=10, rng_seed=7)

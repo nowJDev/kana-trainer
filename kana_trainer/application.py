@@ -4,15 +4,16 @@ from __future__ import annotations
 import random
 from typing import Iterable, Sequence, TypeVar
 
-from .domain import ConfusingItem, ExampleItem, ParticleItem, ParticleMeaningChoice, Prompt, WordMeaningItem
-from .kana import (
+from .domain import (
+    ConfusingItem,
+    ExampleItem,
     KanaEntry,
-    get_confusing_pairs,
-    get_kana,
-    get_reading_examples,
-    get_sokuon_examples,
-    get_word_meaning_examples,
+    ParticleItem,
+    ParticleMeaningChoice,
+    Prompt,
+    WordMeaningItem,
 )
+from .ports import KanaContentRepository
 
 T = TypeVar("T")
 
@@ -137,11 +138,11 @@ def build_particle_question_items(
     return questions
 
 
-def collect_word_meaning_items(script: str) -> tuple[WordMeaningItem, ...]:
+def collect_word_meaning_items(script: str, content: KanaContentRepository) -> tuple[WordMeaningItem, ...]:
     normalized = script.strip().lower()
     if normalized not in ("hiragana", "katakana"):
         raise ValueError("script must be 'hiragana' or 'katakana'")
-    return get_word_meaning_examples(normalized)
+    return content.word_meaning_examples(normalized)
 
 
 def build_word_meaning_choice(
@@ -175,16 +176,16 @@ def build_word_meaning_question_items(
     return random.Random(rng_seed).sample(pool, min(count, len(pool)))
 
 
-def collect_example_items() -> tuple[ExampleItem, ...]:
+def collect_example_items(content: KanaContentRepository) -> tuple[ExampleItem, ...]:
     examples: list[ExampleItem] = []
     for script, script_label in (("hiragana", "히라가나"), ("katakana", "가타카나")):
         examples.extend(
             ("읽기", script_label, word, romaji, reading, meaning)
-            for word, romaji, reading, meaning in get_reading_examples(script)
+            for word, romaji, reading, meaning in content.reading_examples(script)
         )
         examples.extend(
             ("촉음", script_label, word, romaji, reading, meaning)
-            for word, romaji, reading, meaning in get_sokuon_examples(script)
+            for word, romaji, reading, meaning in content.sokuon_examples(script)
         )
     return tuple(examples)
 
@@ -208,11 +209,11 @@ def build_example_question_items(
     return questions
 
 
-def collect_confusing_items() -> tuple[ConfusingItem, ...]:
+def collect_confusing_items(content: KanaContentRepository) -> tuple[ConfusingItem, ...]:
     items: list[ConfusingItem] = []
     for script, script_label in (("hiragana", "히라가나"), ("katakana", "가타카나")):
-        romaji_by_symbol = dict(get_kana(script))
-        for left, right, note in get_confusing_pairs(script):
+        romaji_by_symbol = dict(content.kana_entries(script))
+        for left, right, note in content.confusing_pairs(script):
             left_romaji = romaji_by_symbol[left]
             right_romaji = romaji_by_symbol[right]
             items.append((script_label, left, left_romaji, right, right_romaji, note))

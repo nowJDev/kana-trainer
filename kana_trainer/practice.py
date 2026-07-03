@@ -13,9 +13,9 @@ from .application import (
     collect_confusing_items,
     collect_example_items,
 )
-from .domain import ConfusingItem, ExampleItem, KANA_GAME_LIVES, ParticleItem, WordMeaningItem
-from .kana import KanaEntry, get_kana_level_label, get_particles, pair_by_romaji
+from .domain import ConfusingItem, ExampleItem, KANA_GAME_LIVES, KanaEntry, ParticleItem, WordMeaningItem
 from .navigation import DEFAULT_QUESTION_COUNT, KANA_QUESTION_COUNT
+from .ports import KanaContentRepository
 
 
 @dataclass(frozen=True)
@@ -104,17 +104,18 @@ def prepare_word_meaning_game_session(
 
 
 def prepare_matching_session(
+    content: KanaContentRepository,
     *,
     level: int | None = None,
     count: int = KANA_QUESTION_COUNT,
     mode: str = "matching",
 ) -> PreparedQuizSession:
-    pairs = pair_by_romaji(level=level)
+    pairs = content.matching_pairs(level=level)
     entries = tuple((item[0], romaji) for romaji, item in pairs.items())
     questions = tuple(build_romaji_question_items(entries, count=count))
     title = "히라가나-가타카나 매칭"
     if level is not None:
-        title = f"{title} Lv.{level} {get_kana_level_label(level)}"
+        title = f"{title} Lv.{level} {content.kana_level_label(level)}"
     return PreparedQuizSession(
         title=title,
         mode=mode,
@@ -125,10 +126,11 @@ def prepare_matching_session(
 
 
 def prepare_particle_meaning_session(
+    content: KanaContentRepository,
     *,
     count: int = DEFAULT_QUESTION_COUNT,
 ) -> PreparedQuizSession:
-    particles = get_particles()
+    particles = content.particles()
     entries = tuple((str(item["particle"]), str(item["meaning"])) for item in particles)
     questions = tuple(build_particle_question_items(particles, count=count))
     return PreparedQuizSession(
@@ -141,10 +143,11 @@ def prepare_particle_meaning_session(
 
 
 def prepare_example_romaji_session(
+    content: KanaContentRepository,
     *,
     count: int = DEFAULT_QUESTION_COUNT,
 ) -> PreparedQuizSession:
-    questions = tuple(build_example_question_items(collect_example_items(), count=count))
+    questions = tuple(build_example_question_items(collect_example_items(content), count=count))
     entries = tuple((word, romaji) for _category, _script_label, word, romaji, _reading, _meaning in questions)
     return PreparedQuizSession(
         title="예문 로마자 입력",
@@ -156,10 +159,11 @@ def prepare_example_romaji_session(
 
 
 def prepare_confusing_character_session(
+    content: KanaContentRepository,
     *,
     count: int = DEFAULT_QUESTION_COUNT,
 ) -> PreparedQuizSession:
-    questions = tuple(build_confusing_question_items(collect_confusing_items(), count=count))
+    questions = tuple(build_confusing_question_items(collect_confusing_items(content), count=count))
     entries = tuple((symbol, romaji) for _script_label, symbol, romaji, _other_symbol, _other_romaji, _note in questions)
     return PreparedQuizSession(
         title="헷갈리는 문자 선택",

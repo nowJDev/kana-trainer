@@ -6,13 +6,13 @@ from datetime import datetime
 from pathlib import Path
 
 from .domain import (
+    KanaEntry,
     StudyHistorySummary,
     StudySessionRecord,
     study_history_summary_lines,
     summarize_study_records,
     unlocked_kana_level_from_records,
 )
-from .kana import KanaEntry
 
 
 class WrongAnswerStore:

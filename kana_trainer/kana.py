@@ -1,7 +1,8 @@
 # 히라가나와 가타카나 학습용 문자 데이터를 제공한다.
 from __future__ import annotations
 
-KanaEntry = tuple[str, str]
+from .domain import KanaEntry
+
 MAX_KANA_LEVEL = 4
 KANA_LEVEL_LABELS: dict[int, str] = {
     1: "기본",
