@@ -6,7 +6,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from kana_trainer.cli import run_romaji_game, run_word_meaning_game
+from kana_trainer.cli import run_choice_quiz, run_romaji_game, run_word_meaning_game
 from kana_trainer.quiz import LearningSessionService, StudyHistoryStore, WrongAnswerStore
 
 
@@ -82,6 +82,28 @@ class CliRomajiGameTests(unittest.TestCase):
         self.assertNotIn("문제 3/", output.getvalue())
         self.assertEqual(summary.total_correct, 2)
         self.assertEqual(summary.total_questions, 2)
+
+    def test_run_choice_quiz_records_presenter_result(self):
+        entries = (("あ", "a"), ("い", "i"), ("う", "u"), ("え", "e"))
+        with tempfile.TemporaryDirectory() as temp_dir:
+            store = WrongAnswerStore(Path(temp_dir) / "wrong.json")
+            history_store = StudyHistoryStore(Path(temp_dir) / "history.json")
+            output = io.StringIO()
+
+            with (
+                patch("kana_trainer.practice.build_romaji_question_items", return_value=[("あ", "a")]),
+                patch("kana_trainer.cli.build_multiple_choice", return_value=list(entries)),
+                patch("builtins.input", side_effect=["1"]),
+                redirect_stdout(output),
+            ):
+                run_choice_quiz("히라가나 선택 Lv.1 기본", entries, store, history_store=history_store, count=1)
+
+            summary = LearningSessionService(study_history=history_store).study_history_summary()
+
+        self.assertIsNotNone(summary)
+        self.assertIn("정답.", output.getvalue())
+        self.assertEqual(summary.total_correct, 1)
+        self.assertEqual(summary.total_questions, 1)
 
 
 if __name__ == "__main__":

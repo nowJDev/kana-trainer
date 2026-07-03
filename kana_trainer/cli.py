@@ -17,10 +17,8 @@ from .application import (
     build_multiple_choice,
     build_particle_meaning_choice,
     build_word_meaning_choice,
-    choice_at_number,
     collect_word_meaning_items,
     find_entry_by_romaji,
-    kana_choice_matches,
 )
 from .domain import (
     KANA_GAME_LIVES,
@@ -48,7 +46,7 @@ from .practice import (
     prepare_word_meaning_game_session,
     prepare_wrong_answer_review_session,
 )
-from .presenter import QuizSession, submit_romaji_answer, submit_word_meaning_answer
+from .presenter import QuizSession, submit_choice_answer, submit_romaji_answer, submit_word_meaning_answer
 from .resources import read_resource_text
 from .session import LearningSessionService, QuizProgress, advance_quiz_progress
 from .terminal import clear_screen, input_prompt, pause_if_interactive
@@ -175,26 +173,41 @@ def run_choice_quiz(
 ) -> None:
     service = build_learning_service(store, history_store)
     session = prepare_choice_session(title, entries, count=count, mode=mode)
+    presenter_session = QuizSession(
+        title=session.title,
+        mode=session.mode,
+        entries=session.entries,
+        count=session.count,
+        question_entries=session.question_entries,
+    )
     print(f"\n{title}")
-    correct = 0
 
-    for index, (_symbol, romaji) in enumerate(session.question_entries, start=1):
+    for index, (_symbol, romaji) in enumerate(presenter_session.question_entries, start=1):
         expected_symbol, _expected_romaji = find_entry_by_romaji(romaji, entries)
         choices = build_multiple_choice(romaji, entries)
-        print(f"\n문제 {index}/{session.count}: {romaji} 에 해당하는 문자는?")
+        presenter_session.index = index
+        presenter_session.expected_symbol = expected_symbol
+        presenter_session.expected_romaji = romaji
+        presenter_session.choices = choices
+        print(f"\n문제 {index}/{presenter_session.count}: {romaji} 에 해당하는 문자는?")
         for choice_index, (symbol, _choice_romaji) in enumerate(choices, start=1):
             print(f"{choice_index}. {symbol}")
 
         answer = input("> ").strip()
-        if kana_choice_matches(answer, choices, expected_romaji=romaji):
+        result = submit_choice_answer(presenter_session, answer)
+        if result.is_correct:
             print("정답.")
-            correct += 1
             continue
-        service.record_wrong_answer(expected_symbol, romaji, answer)
-        print(f"오답. 정답은 {romaji}.")
+        service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
+        print(f"오답. 정답은 {result.correct_answer}.")
 
-    print(f"\n결과: {correct}/{session.count} 정답.")
-    service.record_session(session.title, session.mode, correct=correct, total=session.count)
+    print(f"\n결과: {presenter_session.correct}/{presenter_session.count} 정답.")
+    service.record_session(
+        presenter_session.title,
+        presenter_session.mode,
+        correct=presenter_session.correct,
+        total=presenter_session.count,
+    )
 
 
 def run_word_meaning_game(
@@ -266,27 +279,42 @@ def run_matching_quiz(
     service = build_learning_service(store, history_store)
     session = prepare_matching_session(content, level=level, count=count, mode=mode)
     pairs = content.matching_pairs(level=level)
+    presenter_session = QuizSession(
+        title=session.title,
+        mode=session.mode,
+        entries=session.entries,
+        count=session.count,
+        question_entries=session.question_entries,
+    )
     print(f"\n{session.title}")
-    correct = 0
 
-    for index, (_symbol, romaji) in enumerate(session.question_entries, start=1):
+    for index, (_symbol, romaji) in enumerate(presenter_session.question_entries, start=1):
         hiragana, katakana = pairs[romaji]
         katakana_entries = tuple((item[1], key) for key, item in pairs.items())
         choices = build_multiple_choice(romaji, katakana_entries)
-        print(f"\n문제 {index}/{session.count}: {hiragana} 와 같은 소리의 가타카나는?")
+        presenter_session.index = index
+        presenter_session.expected_symbol = katakana
+        presenter_session.expected_romaji = romaji
+        presenter_session.choices = choices
+        print(f"\n문제 {index}/{presenter_session.count}: {hiragana} 와 같은 소리의 가타카나는?")
         for choice_index, (symbol, _choice_romaji) in enumerate(choices, start=1):
             print(f"{choice_index}. {symbol}")
 
         answer = input("> ").strip()
-        if kana_choice_matches(answer, choices, expected_romaji=romaji, expected_symbol=katakana, compare_symbol=True):
+        result = submit_choice_answer(presenter_session, answer, compare_symbol=True)
+        if result.is_correct:
             print("정답.")
-            correct += 1
             continue
-        service.record_wrong_answer(katakana, romaji, answer)
-        print(f"오답. 정답은 {katakana}.")
+        service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
+        print(f"오답. 정답은 {result.correct_answer}.")
 
-    print(f"\n결과: {correct}/{session.count} 정답.")
-    service.record_session(session.title, session.mode, correct=correct, total=session.count)
+    print(f"\n결과: {presenter_session.correct}/{presenter_session.count} 정답.")
+    service.record_session(
+        presenter_session.title,
+        presenter_session.mode,
+        correct=presenter_session.correct,
+        total=presenter_session.count,
+    )
 
 
 def run_particle_meaning_quiz(
@@ -299,28 +327,42 @@ def run_particle_meaning_quiz(
     service = build_learning_service(history_store=history_store)
     session = prepare_particle_meaning_session(content, count=count)
     particles = content.particles()
+    presenter_session = QuizSession(
+        title=session.title,
+        mode=session.mode,
+        entries=session.entries,
+        count=session.count,
+        particle_items=session.particle_items,
+    )
     print(f"\n{session.title}")
-    correct = 0
 
-    for index, item in enumerate(session.particle_items, start=1):
+    for index, item in enumerate(presenter_session.particle_items, start=1):
         particle = str(item["particle"])
         reading = str(item["reading"])
         meaning = str(item["meaning"])
         choices = build_particle_meaning_choice(meaning, particles)
-        print(f"\n문제 {index}/{session.count}: 조사 {particle}({reading})의 뜻은?")
+        presenter_session.index = index
+        presenter_session.expected_symbol = particle
+        presenter_session.expected_romaji = meaning
+        presenter_session.choices = choices
+        print(f"\n문제 {index}/{presenter_session.count}: 조사 {particle}({reading})의 뜻은?")
         for choice_index, (_choice_particle, choice_meaning) in enumerate(choices, start=1):
             print(f"{choice_index}. {choice_meaning}")
 
         answer = input("> ").strip()
-        picked = choice_at_number(answer, choices)
-        if picked is not None and picked[1] == meaning:
+        result = submit_choice_answer(presenter_session, answer)
+        if result.is_correct:
             print("정답.")
-            correct += 1
             continue
-        print(f"오답. 정답은 {meaning}.")
+        print(f"오답. 정답은 {result.correct_answer}.")
 
-    print(f"\n결과: {correct}/{session.count} 정답.")
-    service.record_session(session.title, session.mode, correct=correct, total=session.count)
+    print(f"\n결과: {presenter_session.correct}/{presenter_session.count} 정답.")
+    service.record_session(
+        presenter_session.title,
+        presenter_session.mode,
+        correct=presenter_session.correct,
+        total=presenter_session.count,
+    )
 
 
 def run_example_romaji_quiz(
@@ -362,27 +404,46 @@ def run_confusing_character_quiz(
     content = build_content_repository(content)
     service = build_learning_service(store, history_store)
     session = prepare_confusing_character_session(content, count=count)
+    presenter_session = QuizSession(
+        title=session.title,
+        mode=session.mode,
+        entries=session.entries,
+        count=session.count,
+        confusing_items=session.confusing_items,
+    )
     print(f"\n{session.title}")
-    correct = 0
 
-    for index, (script_label, symbol, romaji, other_symbol, other_romaji, note) in enumerate(session.confusing_items, start=1):
+    for index, (script_label, symbol, romaji, other_symbol, other_romaji, note) in enumerate(
+        presenter_session.confusing_items,
+        start=1,
+    ):
         choices = build_kana_question_items(((symbol, romaji), (other_symbol, other_romaji)), count=2)
-        print(f"\n문제 {index}/{session.count}: [{script_label}] {romaji} 에 해당하는 문자는?")
+        presenter_session.index = index
+        presenter_session.expected_symbol = symbol
+        presenter_session.expected_romaji = romaji
+        presenter_session.current_hint = note
+        presenter_session.choices = choices
+        print(f"\n문제 {index}/{presenter_session.count}: [{script_label}] {romaji} 에 해당하는 문자는?")
         for choice_index, (choice_symbol, _choice_romaji) in enumerate(choices, start=1):
             print(f"{choice_index}. {choice_symbol}")
 
         answer = input("> ").strip()
-        if kana_choice_matches(answer, choices, expected_romaji=romaji, expected_symbol=symbol, compare_symbol=True):
+        result = submit_choice_answer(presenter_session, answer, compare_symbol=True)
+        if result.is_correct:
             print("정답.")
-            print(f"힌트: {note}")
-            correct += 1
+            print(f"힌트: {presenter_session.current_hint}")
             continue
-        print(f"오답. 정답은 {symbol}.")
-        print(f"힌트: {note}")
-        service.record_wrong_answer(symbol, romaji, answer)
+        print(f"오답. 정답은 {result.correct_answer}.")
+        print(f"힌트: {presenter_session.current_hint}")
+        service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
 
-    print(f"\n결과: {correct}/{session.count} 정답.")
-    service.record_session(session.title, session.mode, correct=correct, total=session.count)
+    print(f"\n결과: {presenter_session.correct}/{presenter_session.count} 정답.")
+    service.record_session(
+        presenter_session.title,
+        presenter_session.mode,
+        correct=presenter_session.correct,
+        total=presenter_session.count,
+    )
 
 
 def run_wrong_answer_review(

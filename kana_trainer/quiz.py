@@ -1,4 +1,4 @@
-# 기존 퀴즈 API를 헥사고날 레이어 모듈로 연결한다.
+# 기존 공개 퀴즈 API 호환을 위해 내부 헥사고날 레이어를 연결하는 legacy facade다.
 from __future__ import annotations
 
 from .composition import create_kana_content_repository

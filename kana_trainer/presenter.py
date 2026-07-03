@@ -10,6 +10,7 @@ from .domain import (
     KanaEntry,
     KanaGameState,
     ParticleItem,
+    ParticleMeaningChoice,
     WordMeaningItem,
     advance_kana_game_state,
     is_correct_romaji,
@@ -29,7 +30,7 @@ class QuizSession:
     best_streak: int = 0
     expected_symbol: str = ""
     expected_romaji: str = ""
-    choices: list[KanaEntry] | list[str] | None = None
+    choices: list[KanaEntry] | list[ParticleMeaningChoice] | list[str] | None = None
     question_entries: tuple[KanaEntry, ...] = ()
     confusing_items: tuple[ConfusingItem, ...] = ()
     current_hint: str = ""
