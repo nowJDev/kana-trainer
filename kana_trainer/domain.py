@@ -10,6 +10,7 @@ WordMeaningItem = tuple[str, str, str, str]
 ParticleMeaningChoice = tuple[str, str]
 ParticleItem = dict[str, object]
 KANA_LEVEL_UNLOCK_ACCURACY = 80.0
+MAX_KANA_LEVEL = 4
 KANA_GAME_LIVES = 3
 
 ROMAJI_ALIASES: dict[str, set[str]] = {

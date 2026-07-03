@@ -1,9 +1,14 @@
 # GUI 표시 폰트 선택 정책을 검증한다.
+import tempfile
 import unittest
+from pathlib import Path
 
 import tkinter as tk
 
+from kana_trainer.content import StaticKanaContentRepository
 from kana_trainer.gui import COLOR_TAGS, GLASS_THEME, KanaTrainerApp, choose_display_font, choose_ui_font_family
+from kana_trainer.settings import SettingsStore
+from kana_trainer.storage import StudyHistoryStore, WrongAnswerStore
 
 
 class GuiFontTests(unittest.TestCase):
@@ -12,6 +17,18 @@ class GuiFontTests(unittest.TestCase):
             return tk.Tk()
         except tk.TclError as error:
             self.skipTest(f"Tk 초기화 불가: {error}")
+
+    def make_app(self, root):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        base_path = Path(temp_dir.name)
+        return KanaTrainerApp(
+            root,
+            settings_store=SettingsStore(base_path / "settings.json"),
+            content=StaticKanaContentRepository(),
+            wrong_answers=WrongAnswerStore(base_path / "wrong.json"),
+            study_history=StudyHistoryStore(base_path / "history.json"),
+        )
 
     def test_choose_display_font_prefers_nanum_gothic(self):
         available = ("MS Gothic", "Meiryo", "Yu Gothic UI", "나눔고딕")
@@ -36,7 +53,7 @@ class GuiFontTests(unittest.TestCase):
     def test_entry_stays_visible_with_large_font_size(self):
         root = self.make_root()
         try:
-            app = KanaTrainerApp(root)
+            app = self.make_app(root)
             root.update()
             app.text_font.configure(size=50)
 
@@ -50,7 +67,7 @@ class GuiFontTests(unittest.TestCase):
     def test_submit_returns_focus_to_entry(self):
         root = self.make_root()
         try:
-            app = KanaTrainerApp(root)
+            app = self.make_app(root)
             calls = []
             app.handler = lambda _value: None
             app.focus_entry = lambda: calls.append("focused")
@@ -65,7 +82,7 @@ class GuiFontTests(unittest.TestCase):
     def test_semantic_color_tags_are_configured(self):
         root = self.make_root()
         try:
-            app = KanaTrainerApp(root)
+            app = self.make_app(root)
 
             self.assertEqual(app.output.tag_cget("question", "foreground"), GLASS_THEME["glow_warm"])
             self.assertEqual(app.output.tag_cget("input", "foreground"), GLASS_THEME["glow_input"])
@@ -76,7 +93,7 @@ class GuiFontTests(unittest.TestCase):
     def test_menu_numbers_use_menu_color_tag(self):
         root = self.make_root()
         try:
-            app = KanaTrainerApp(root)
+            app = self.make_app(root)
             root.update()
 
             self.assertIn("menu", app.output.tag_names("3.0"))
@@ -86,7 +103,7 @@ class GuiFontTests(unittest.TestCase):
     def test_main_menu_buttons_are_shown(self):
         root = self.make_root()
         try:
-            app = KanaTrainerApp(root)
+            app = self.make_app(root)
 
             labels = [child.cget("text") for child in app.option_frame.winfo_children()]
 
@@ -98,7 +115,7 @@ class GuiFontTests(unittest.TestCase):
     def test_menu_button_uses_existing_input_handler(self):
         root = self.make_root()
         try:
-            app = KanaTrainerApp(root)
+            app = self.make_app(root)
             calls = []
             app.handler = lambda value: calls.append(value)
 
@@ -111,7 +128,7 @@ class GuiFontTests(unittest.TestCase):
     def test_free_input_quiz_clears_option_buttons(self):
         root = self.make_root()
         try:
-            app = KanaTrainerApp(root)
+            app = self.make_app(root)
 
             app.start_romaji_quiz("히라가나 연습", (("あ", "a"),))
 

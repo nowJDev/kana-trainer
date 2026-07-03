@@ -12,7 +12,6 @@ from .composition import (
     default_history_path as composition_default_history_path,
     default_wrong_answer_path,
 )
-from .kana import MAX_KANA_LEVEL
 from .application import (
     build_kana_question_items,
     build_multiple_choice,
@@ -25,6 +24,7 @@ from .application import (
 )
 from .domain import (
     KANA_GAME_LIVES,
+    MAX_KANA_LEVEL,
     KanaGameState,
     advance_kana_game_state,
     is_correct_romaji,

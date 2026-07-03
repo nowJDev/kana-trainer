@@ -5,14 +5,7 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-from .domain import (
-    KanaEntry,
-    StudyHistorySummary,
-    StudySessionRecord,
-    study_history_summary_lines,
-    summarize_study_records,
-    unlocked_kana_level_from_records,
-)
+from .domain import KanaEntry
 
 
 class WrongAnswerStore:
@@ -91,30 +84,3 @@ class StudyHistoryStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("w", encoding="utf-8") as file:
             json.dump({"sessions": sessions}, file, ensure_ascii=False, indent=2)
-
-    def summary(self, *, recent_limit: int = 5) -> StudyHistorySummary:
-        return summarize_study_records(self._records(), recent_limit=recent_limit)
-
-    def summary_lines(self) -> tuple[str, ...]:
-        return study_history_summary_lines(self.summary())
-
-    def unlocked_kana_level(self, script: str) -> int:
-        return unlocked_kana_level_from_records(self._records(), script)
-
-    def _records(self) -> tuple[StudySessionRecord, ...]:
-        return tuple(self._record_from_item(item) for item in self.load())
-
-    def _record_from_item(self, item: dict[str, object]) -> StudySessionRecord:
-        return StudySessionRecord(
-            title=str(item.get("title", "알 수 없는 학습")),
-            mode=str(item.get("mode", "")),
-            correct=self._safe_int(item.get("correct")),
-            questions=self._safe_int(item.get("questions")),
-            created_at=str(item.get("created_at", "")),
-        )
-
-    def _safe_int(self, value: object) -> int:
-        try:
-            return max(0, int(value))
-        except (TypeError, ValueError):
-            return 0

@@ -12,10 +12,6 @@ from .composition import (
     create_study_history_store,
     create_wrong_answer_store,
 )
-from .kana import (
-    KanaEntry,
-    MAX_KANA_LEVEL,
-)
 from .navigation import (
     DEFAULT_QUESTION_COUNT,
     MAIN_MENU_OPTIONS,
@@ -37,13 +33,15 @@ from .domain import (
     ConfusingItem,
     ExampleItem,
     KANA_GAME_LIVES,
+    MAX_KANA_LEVEL,
+    KanaEntry,
     KanaGameState,
     WordMeaningItem,
     advance_kana_game_state,
     is_correct_romaji,
     kana_level_mode,
 )
-from .ports import StudyHistoryRepository, WrongAnswerRepository
+from .ports import KanaContentRepository, StudyHistoryRepository, WrongAnswerRepository
 from .practice import (
     prepare_choice_session,
     prepare_confusing_character_session,
@@ -56,7 +54,7 @@ from .practice import (
 )
 from .resources import read_resource_text
 from .session import LearningSessionService
-from .settings import MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, AppSettings, clamp_font_size, window_geometry
+from .settings import MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, AppSettings, SettingsStore, clamp_font_size, window_geometry
 
 InputHandler = Callable[[str], None]
 DISPLAY_FONT_CANDIDATES = ("나눔고딕", "NanumGothic", "Nanum Gothic", "Yu Gothic UI", "Meiryo", "Yu Gothic", "MS Gothic")
@@ -132,13 +130,21 @@ class QuizSession:
 
 
 class KanaTrainerApp:
-    def __init__(self, root: tk.Tk):
+    def __init__(
+        self,
+        root: tk.Tk,
+        *,
+        settings_store: SettingsStore,
+        content: KanaContentRepository,
+        wrong_answers: WrongAnswerRepository,
+        study_history: StudyHistoryRepository,
+    ):
         self.root = root
-        self.settings_store = create_settings_store()
+        self.settings_store = settings_store
         self.settings = self.settings_store.load()
-        self.content = create_kana_content_repository()
-        self.store: WrongAnswerRepository = create_wrong_answer_store()
-        self.history_store: StudyHistoryRepository = create_study_history_store()
+        self.content = content
+        self.store = wrong_answers
+        self.history_store = study_history
         self.learning_service = LearningSessionService(self.store, self.history_store)
         self.handler: InputHandler = self.handle_menu_input
         self.session: QuizSession | None = None
@@ -1064,8 +1070,18 @@ class KanaTrainerApp:
         return self.session
 
 
+def create_gui_app(root: tk.Tk) -> KanaTrainerApp:
+    return KanaTrainerApp(
+        root,
+        settings_store=create_settings_store(),
+        content=create_kana_content_repository(),
+        wrong_answers=create_wrong_answer_store(),
+        study_history=create_study_history_store(),
+    )
+
+
 def run_gui() -> int:
     root = tk.Tk()
-    KanaTrainerApp(root)
+    create_gui_app(root)
     root.mainloop()
     return 0

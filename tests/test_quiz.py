@@ -349,8 +349,9 @@ class QuizLogicTests(unittest.TestCase):
             store.record_session("히라가나 연습", "romaji", correct=8, total=10, created_at="2026-06-19T09:00:00")
             store.record_session("히라가나 연습", "romaji", correct=6, total=10, created_at="2026-06-19T09:10:00")
             store.record_session("히라가나 4지선다", "choice", correct=4, total=5, created_at="2026-06-19T09:20:00")
-            summary = store.summary()
+            summary = LearningSessionService(study_history=store).study_history_summary()
 
+        self.assertIsNotNone(summary)
         self.assertEqual(summary.total_sessions, 3)
         self.assertEqual(summary.total_correct, 18)
         self.assertEqual(summary.total_questions, 25)
@@ -363,22 +364,23 @@ class QuizLogicTests(unittest.TestCase):
     def test_study_history_unlocks_kana_levels_by_accuracy(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = StudyHistoryStore(Path(temp_dir) / "history.json")
+            service = LearningSessionService(study_history=store)
 
-            self.assertEqual(store.unlocked_kana_level("hiragana"), 1)
+            self.assertEqual(service.unlocked_kana_level("hiragana"), 1)
             store.record_session("히라가나 Lv.1 기본", "romaji:hiragana:level1", correct=16, total=20)
-            self.assertEqual(store.unlocked_kana_level("hiragana"), 2)
+            self.assertEqual(service.unlocked_kana_level("hiragana"), 2)
             store.record_session("히라가나 Lv.2 탁음·반탁음", "romaji:hiragana:level2", correct=15, total=20)
-            self.assertEqual(store.unlocked_kana_level("hiragana"), 2)
+            self.assertEqual(service.unlocked_kana_level("hiragana"), 2)
             store.record_session("히라가나 Lv.2 탁음·반탁음", "romaji:hiragana:level2", correct=16, total=20)
-            self.assertEqual(store.unlocked_kana_level("hiragana"), 3)
+            self.assertEqual(service.unlocked_kana_level("hiragana"), 3)
             store.record_session("히라가나 Lv.3 작은 글자 조합", "romaji:hiragana:level3", correct=16, total=20)
-            self.assertEqual(store.unlocked_kana_level("hiragana"), 4)
+            self.assertEqual(service.unlocked_kana_level("hiragana"), 4)
 
     def test_study_history_summary_lines_handles_empty_history(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             store = StudyHistoryStore(Path(temp_dir) / "history.json")
 
-            lines = store.summary_lines()
+            lines = LearningSessionService(study_history=store).study_history_lines()
 
         self.assertEqual(lines, ("아직 학습 기록이 없습니다.",))
 

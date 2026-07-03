@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from .domain import ConfusingItem, ExampleItem, KanaEntry, ParticleItem, StudyHistorySummary, WordMeaningItem
+from .domain import ConfusingItem, ExampleItem, KanaEntry, ParticleItem, WordMeaningItem
 
 
 class KanaContentRepository(Protocol):
@@ -62,13 +62,4 @@ class StudyHistoryRepository(Protocol):
         total: int,
         created_at: str | None = None,
     ) -> None:
-        ...
-
-    def summary(self, *, recent_limit: int = 5) -> StudyHistorySummary:
-        ...
-
-    def summary_lines(self) -> tuple[str, ...]:
-        ...
-
-    def unlocked_kana_level(self, script: str) -> int:
         ...

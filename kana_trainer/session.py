@@ -3,7 +3,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .domain import KanaEntry, StudyHistorySummary
+from .domain import (
+    KanaEntry,
+    StudyHistorySummary,
+    StudySessionRecord,
+    study_history_summary_lines,
+    summarize_study_records,
+    unlocked_kana_level_from_records,
+)
 from .ports import StudyHistoryRepository, WrongAnswerRepository
 
 
@@ -57,14 +64,36 @@ class LearningSessionService:
     def study_history_summary(self) -> StudyHistorySummary | None:
         if self.study_history is None:
             return None
-        return self.study_history.summary()
+        return summarize_study_records(self._study_records())
 
     def study_history_lines(self) -> tuple[str, ...]:
         if self.study_history is None:
             return ("아직 학습 기록이 없습니다.",)
-        return self.study_history.summary_lines()
+        return study_history_summary_lines(summarize_study_records(self._study_records()))
 
     def unlocked_kana_level(self, script: str) -> int:
         if self.study_history is None:
             return 1
-        return self.study_history.unlocked_kana_level(script)
+        return unlocked_kana_level_from_records(self._study_records(), script)
+
+    def _study_records(self) -> tuple[StudySessionRecord, ...]:
+        if self.study_history is None:
+            return ()
+        return tuple(_study_record_from_item(item) for item in self.study_history.load())
+
+
+def _study_record_from_item(item: dict[str, object]) -> StudySessionRecord:
+    return StudySessionRecord(
+        title=str(item.get("title", "알 수 없는 학습")),
+        mode=str(item.get("mode", "")),
+        correct=_safe_int(item.get("correct")),
+        questions=_safe_int(item.get("questions")),
+        created_at=str(item.get("created_at", "")),
+    )
+
+
+def _safe_int(value: object) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
