@@ -4,9 +4,21 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from .content import StaticKanaContentRepository
+from .chat import LearningChatService
+from .database import LearningDatabase, SQLiteKanaContentRepository, SQLiteStudyHistoryStore, SQLiteWrongAnswerStore
 from .settings import SettingsStore
-from .storage import StudyHistoryStore, WrongAnswerStore
+
+
+def default_database_path() -> Path:
+    configured = os.environ.get("KANA_TRAINER_DB_PATH")
+    if configured:
+        return Path(configured).expanduser()
+    return Path.home() / ".kana-trainer" / "learning.db"
+
+
+def create_learning_database() -> LearningDatabase:
+    return LearningDatabase(default_database_path(), legacy_wrong_path=default_wrong_answer_path(),
+                            legacy_history_path=default_history_path())
 
 
 def default_wrong_answer_path() -> Path:
@@ -27,17 +39,21 @@ def default_settings_path() -> Path:
     return Path.home() / ".kana-trainer" / "settings.json"
 
 
-def create_wrong_answer_store() -> WrongAnswerStore:
-    return WrongAnswerStore(default_wrong_answer_path())
+def create_wrong_answer_store(database: LearningDatabase | None = None) -> SQLiteWrongAnswerStore:
+    return SQLiteWrongAnswerStore(database if database is not None else create_learning_database())
 
 
-def create_study_history_store() -> StudyHistoryStore:
-    return StudyHistoryStore(default_history_path())
+def create_study_history_store(database: LearningDatabase | None = None) -> SQLiteStudyHistoryStore:
+    return SQLiteStudyHistoryStore(database if database is not None else create_learning_database())
 
 
 def create_settings_store() -> SettingsStore:
     return SettingsStore(default_settings_path())
 
 
-def create_kana_content_repository() -> StaticKanaContentRepository:
-    return StaticKanaContentRepository()
+def create_kana_content_repository(database: LearningDatabase | None = None) -> SQLiteKanaContentRepository:
+    return SQLiteKanaContentRepository(database if database is not None else create_learning_database())
+
+
+def create_chat_service(database: LearningDatabase | None = None) -> LearningChatService:
+    return LearningChatService(database if database is not None else create_learning_database())

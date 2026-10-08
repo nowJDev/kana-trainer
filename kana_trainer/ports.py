@@ -1,7 +1,7 @@
 # 가나 학습 애플리케이션이 사용하는 저장소 포트 계약을 정의한다.
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from .domain import ConfusingItem, ExampleItem, KanaEntry, ParticleItem, WordMeaningItem
 
@@ -62,4 +62,14 @@ class StudyHistoryRepository(Protocol):
         total: int,
         created_at: str | None = None,
     ) -> None:
+        ...
+
+
+@runtime_checkable
+class AnswerAttemptRepository(Protocol):
+    def begin_session(self) -> None:
+        ...
+
+    def record_attempt(self, symbol: str, expected: str, answer: str, *, is_correct: bool,
+                       question_kind: str, mode: str) -> int:
         ...

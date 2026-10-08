@@ -1,7 +1,7 @@
 # PyInstaller GUI 실행 파일의 진입점을 제공한다.
 from __future__ import annotations
 
-from .gui import run_gui
+from kana_trainer.gui import run_gui
 
 
 if __name__ == "__main__":

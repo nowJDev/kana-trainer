@@ -2,16 +2,20 @@
 from __future__ import annotations
 
 import argparse
+import sqlite3
 import sys
 from pathlib import Path
 
 from .composition import (
+    create_chat_service,
+    create_learning_database,
     create_kana_content_repository,
     create_study_history_store,
     create_wrong_answer_store,
     default_history_path as composition_default_history_path,
     default_wrong_answer_path,
 )
+from .chat import ChatResponse, LearningChatService
 from .application import (
     build_kana_question_items,
     build_multiple_choice,
@@ -87,6 +91,7 @@ def run_romaji_quiz(
     mode: str = "romaji",
 ) -> None:
     service = build_learning_service(store, history_store)
+    service.begin_session()
     session = prepare_romaji_practice_session(title, entries, count=count, mode=mode)
     presenter_session = QuizSession(
         title=session.title,
@@ -104,12 +109,13 @@ def run_romaji_quiz(
         print(f"\n문제 {index}/{presenter_session.count}")
         answer = input(input_prompt(f"{symbol} 의 읽는 법은?"))
         result = submit_romaji_answer(presenter_session, answer)
+        service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                              is_correct=result.is_correct, question_kind="reading", mode=presenter_session.mode)
         if result.is_correct:
             print("정답.")
             print(f"연속 정답: {result.streak}")
         else:
             print(f"오답. 정답은 {result.correct_answer}.")
-            service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
 
     print(
         f"\n결과: {presenter_session.correct}/{presenter_session.count} 정답, "
@@ -133,6 +139,7 @@ def run_romaji_game(
     mode: str = "romaji",
 ) -> None:
     service = build_learning_service(store, history_store)
+    service.begin_session()
     session = prepare_romaji_game_session(title, entries, count=count, mode=mode)
     presenter_session = QuizSession(
         title=session.title,
@@ -154,12 +161,13 @@ def run_romaji_game(
         print(f"\n문제 {index}/{question_count} | 목숨 {presenter_session.lives}/{KANA_GAME_LIVES}")
         answer = input(input_prompt(f"{symbol} 의 읽는 법은?"))
         result = submit_romaji_answer(presenter_session, answer)
+        service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                              is_correct=result.is_correct, question_kind="reading", mode=presenter_session.mode)
         if result.is_correct:
             print("정답.")
             print(f"연속 정답: {presenter_session.streak}")
         else:
             print(f"오답. 정답은 {result.correct_answer}.")
-            service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
             print(f"남은 목숨: {presenter_session.lives}/{KANA_GAME_LIVES}")
         if result.finished:
             break
@@ -182,6 +190,7 @@ def run_choice_quiz(
     mode: str = "choice",
 ) -> None:
     service = build_learning_service(store, history_store)
+    service.begin_session()
     session = prepare_choice_session(title, entries, count=count, mode=mode)
     presenter_session = QuizSession(
         title=session.title,
@@ -205,10 +214,11 @@ def run_choice_quiz(
 
         answer = input("> ").strip()
         result = submit_choice_answer(presenter_session, answer)
+        service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                              is_correct=result.is_correct, question_kind="reading", mode=presenter_session.mode)
         if result.is_correct:
             print("정답.")
             continue
-        service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
         print(f"오답. 정답은 {result.correct_answer}.")
 
     print(f"\n결과: {presenter_session.correct}/{presenter_session.count} 정답.")
@@ -230,6 +240,7 @@ def run_word_meaning_game(
     mode: str = "word",
 ) -> None:
     service = build_learning_service(store, history_store)
+    service.begin_session()
     session = prepare_word_meaning_game_session(title, items, count=count, mode=mode)
     presenter_session = QuizSession(
         title=session.title,
@@ -258,11 +269,12 @@ def run_word_meaning_game(
 
         answer = input("> ").strip()
         result = submit_word_meaning_answer(presenter_session, answer)
+        service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                              is_correct=result.is_correct, question_kind="meaning", mode=presenter_session.mode)
         if result.is_correct:
             print("정답.")
             print(f"연속 정답: {presenter_session.streak}")
         else:
-            service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
             print(f"오답. 정답은 {result.correct_answer}.")
             print(f"남은 목숨: {presenter_session.lives}/{KANA_GAME_LIVES}")
         if result.finished:
@@ -287,6 +299,7 @@ def run_matching_quiz(
 ) -> None:
     content = build_content_repository(content)
     service = build_learning_service(store, history_store)
+    service.begin_session()
     session = prepare_matching_session(content, level=level, count=count, mode=mode)
     pairs = content.matching_pairs(level=level)
     presenter_session = QuizSession(
@@ -312,10 +325,11 @@ def run_matching_quiz(
 
         answer = input("> ").strip()
         result = submit_choice_answer(presenter_session, answer, compare_symbol=True)
+        service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                              is_correct=result.is_correct, question_kind="reading", mode=presenter_session.mode)
         if result.is_correct:
             print("정답.")
             continue
-        service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
         print(f"오답. 정답은 {result.correct_answer}.")
 
     print(f"\n결과: {presenter_session.correct}/{presenter_session.count} 정답.")
@@ -335,6 +349,7 @@ def run_particle_meaning_quiz(
 ) -> None:
     content = build_content_repository(content)
     service = build_learning_service(history_store=history_store)
+    service.begin_session()
     session = prepare_particle_meaning_session(content, count=count)
     particles = content.particles()
     presenter_session = QuizSession(
@@ -361,6 +376,8 @@ def run_particle_meaning_quiz(
 
         answer = input("> ").strip()
         result = submit_choice_answer(presenter_session, answer)
+        service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                              is_correct=result.is_correct, question_kind="particle", mode=presenter_session.mode)
         if result.is_correct:
             print("정답.")
             continue
@@ -384,6 +401,7 @@ def run_example_romaji_quiz(
 ) -> None:
     content = build_content_repository(content)
     service = build_learning_service(store, history_store)
+    service.begin_session()
     session = prepare_example_romaji_session(content, count=count)
     presenter_session = QuizSession(
         title=session.title,
@@ -406,11 +424,12 @@ def run_example_romaji_quiz(
         print(f"뜻: {meaning}")
         answer = input("> ").strip()
         result = submit_romaji_answer(presenter_session, answer)
+        service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                              is_correct=result.is_correct, question_kind="reading", mode=presenter_session.mode)
         if result.is_correct:
             print("정답.")
         else:
             print(f"오답. 정답은 {result.correct_answer}.")
-            service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
 
     print(f"\n결과: {presenter_session.correct}/{presenter_session.count} 정답.")
     service.record_session(
@@ -430,6 +449,7 @@ def run_confusing_character_quiz(
 ) -> None:
     content = build_content_repository(content)
     service = build_learning_service(store, history_store)
+    service.begin_session()
     session = prepare_confusing_character_session(content, count=count)
     presenter_session = QuizSession(
         title=session.title,
@@ -456,13 +476,14 @@ def run_confusing_character_quiz(
 
         answer = input("> ").strip()
         result = submit_choice_answer(presenter_session, answer, compare_symbol=True)
+        service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                              is_correct=result.is_correct, question_kind="reading", mode=presenter_session.mode)
         if result.is_correct:
             print("정답.")
             print(f"힌트: {presenter_session.current_hint}")
             continue
         print(f"오답. 정답은 {result.correct_answer}.")
         print(f"힌트: {presenter_session.current_hint}")
-        service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
 
     print(f"\n결과: {presenter_session.correct}/{presenter_session.count} 정답.")
     service.record_session(
@@ -666,11 +687,37 @@ def run_demo() -> None:
         print(f"{index}. {symbol}")
 
 
+def print_chat_response(response: ChatResponse) -> int:
+    print(response.answer)
+    labels = tuple(dict.fromkeys(source["label"] for source in response.sources))
+    if labels:
+        print("출처: " + ", ".join(labels))
+    if response.suggestions:
+        print("다음과 같이 질문해 보세요.")
+        for suggestion in response.suggestions:
+            print(f"- {suggestion}")
+    if response.code == "DATABASE_ERROR":
+        return 2
+    return 0 if response.code in ("OK", "NO_DATA") else 1
+
+
+def run_chat_menu(service: LearningChatService) -> None:
+    print("\n학습 질문. 0 또는 /back을 입력하면 메뉴로 돌아갑니다.")
+    while True:
+        message = input("> ").strip()
+        if message in ("0", "/back"):
+            return
+        if message:
+            print_chat_response(service.ask(message))
+
+
 def run_menu() -> None:
     configure_stdio()
-    store = create_wrong_answer_store()
-    history_store = create_study_history_store()
-    content = create_kana_content_repository()
+    database = create_learning_database()
+    store = create_wrong_answer_store(database)
+    history_store = create_study_history_store(database)
+    content = create_kana_content_repository(database)
+    chat = create_chat_service(database)
 
     while True:
         clear_screen()
@@ -699,6 +746,8 @@ def run_menu() -> None:
             print_study_history_summary(history_store)
         elif choice == "10":
             run_reference_menu()
+        elif choice == "11":
+            run_chat_menu(chat)
         elif choice == "0":
             print("다음에 또 연습해요.")
             return
@@ -708,22 +757,33 @@ def run_menu() -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="히라가나와 가타카나를 연습하는 CLI 학습 앱.")
-    parser.add_argument("--demo", action="store_true", help="입력 없이 데모 출력을 보여준다.")
-    parser.add_argument("--gui", action="store_true", help="터미널풍 GUI 앱으로 실행한다.")
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--demo", action="store_true", help="입력 없이 데모 출력을 보여준다.")
+    modes.add_argument("--gui", action="store_true", help="터미널풍 GUI 앱으로 실행한다.")
+    modes.add_argument("--ask", metavar="질문", help="학습 자료와 내 기록에 한 번 질문한다.")
     args = parser.parse_args(argv)
 
-    if args.gui:
-        from .gui import run_gui
+    try:
+        if args.gui:
+            from .gui import run_gui
 
-        return run_gui()
+            return run_gui()
 
-    if args.demo:
         configure_stdio()
-        run_demo()
-        return 0
+        if args.ask is not None:
+            return print_chat_response(create_chat_service().ask(args.ask))
+        if args.demo:
+            run_demo()
+            return 0
 
-    run_menu()
-    return 0
+        run_menu()
+        return 0
+    except (sqlite3.Error, OSError, ValueError) as error:
+        print(f"학습 저장소를 읽거나 저장할 수 없습니다. DB 경로와 기존 JSON 파일을 확인해 주세요. ({error})", file=sys.stderr)
+        return 2
+    except (EOFError, KeyboardInterrupt):
+        print("\n학습을 중단했습니다. 제출한 답안은 보존됩니다.")
+        return 0
 
 
 if __name__ == "__main__":

@@ -2,16 +2,22 @@
 from __future__ import annotations
 
 import tkinter as tk
+import sqlite3
 from dataclasses import replace
-from tkinter import font, scrolledtext, ttk
+from queue import Empty, Queue
+from threading import Thread
+from tkinter import font, messagebox, scrolledtext, ttk
 from typing import Callable
 
 from .composition import (
+    create_chat_service,
+    create_learning_database,
     create_kana_content_repository,
     create_settings_store,
     create_study_history_store,
     create_wrong_answer_store,
 )
+from .chat import LearningChatService
 from .navigation import (
     MAIN_MENU_OPTIONS,
     MenuOption,
@@ -109,6 +115,7 @@ class KanaTrainerApp:
         content: KanaContentRepository,
         wrong_answers: WrongAnswerRepository,
         study_history: StudyHistoryRepository,
+        chat_service: LearningChatService | None = None,
     ):
         self.root = root
         self.settings_store = settings_store
@@ -120,6 +127,13 @@ class KanaTrainerApp:
         self.handler: InputHandler = self.handle_menu_input
         self.session: QuizSession | None = None
         self.focus_after_id: str | None = None
+        self.chat_service = chat_service
+        self.chat_busy = False
+        self.chat_active = False
+        self.chat_generation = 0
+        self.chat_results = Queue()
+        self.chat_after_id: str | None = None
+        self._closed = False
 
         self.root.title("Kana Trainer")
         self.root.geometry(window_geometry(self.settings))
@@ -296,15 +310,23 @@ class KanaTrainerApp:
         self.focus_after_id = self.root.after(100, self.focus_entry)
 
     def cancel_pending_focus(self, event: tk.Event) -> None:
-        if event.widget is not self.root or self.focus_after_id is None:
+        if event.widget is not self.root:
             return
-        try:
-            self.root.after_cancel(self.focus_after_id)
-        except tk.TclError:
-            pass
-        self.focus_after_id = None
+        self._closed = True
+        self.invalidate_chat()
+        if self.focus_after_id is not None:
+            try:
+                self.root.after_cancel(self.focus_after_id)
+            except tk.TclError:
+                pass
+            self.focus_after_id = None
 
     def focus_entry(self) -> None:
+        if self.focus_after_id is not None:
+            try:
+                self.root.after_cancel(self.focus_after_id)
+            except tk.TclError:
+                pass
         self.focus_after_id = None
         try:
             self.entry.focus_set()
@@ -335,10 +357,19 @@ class KanaTrainerApp:
         self.settings_store.save(self.settings)
 
     def close(self) -> None:
-        self.save_window_size()
-        self.root.destroy()
+        if self._closed:
+            return
+        self._closed = True
+        self.invalidate_chat()
+        try:
+            self.save_window_size()
+        except OSError as error:
+            messagebox.showerror("설정 저장 실패", f"창 설정을 저장할 수 없습니다. ({error})", parent=self.root)
+        finally:
+            self.root.destroy()
 
     def clear_output(self) -> None:
+        self.invalidate_chat()
         self.output.configure(state=tk.NORMAL)
         self.output.delete("1.0", tk.END)
         self.output.configure(state=tk.DISABLED)
@@ -370,9 +401,19 @@ class KanaTrainerApp:
         self.submit_value(value)
 
     def submit_value(self, value: str) -> None:
+        if self._closed or (self.chat_active and self.chat_busy and value not in ("0", "/back")):
+            return
         if value:
             self.write(f"> {value}", "input")
-        self.handler(value)
+        try:
+            self.handler(value)
+        except (sqlite3.Error, OSError):
+            self.session = None
+            self.clear_output()
+            self.write("학습 기록을 저장하거나 읽을 수 없어 현재 퀴즈를 중단했습니다. DB 경로와 파일 상태를 확인해 주세요.", "bad")
+            self.status_var.set("저장 실패 | 퀴즈 중단 | Esc 메뉴")
+            self.set_option_buttons((("", "메뉴로 돌아가기"),))
+            self.handler = lambda _value: self.show_main_menu()
         try:
             should_focus = bool(self.root.winfo_exists() and self.entry.winfo_exists())
         except tk.TclError:
@@ -434,10 +475,84 @@ class KanaTrainerApp:
             self.show_study_history_summary()
         elif value == "10":
             self.show_reference_menu()
+        elif value == "11":
+            self.show_chat()
         elif value == "0":
             self.close()
         else:
             self.write("메뉴 번호를 다시 입력하세요.", "bad")
+
+    def invalidate_chat(self) -> None:
+        self.chat_generation += 1
+        self.chat_busy = False
+        self.chat_active = False
+        if self.chat_after_id is not None:
+            try:
+                self.root.after_cancel(self.chat_after_id)
+            except tk.TclError:
+                pass
+            self.chat_after_id = None
+
+    def show_chat(self) -> None:
+        self.session = None
+        self.clear_output()
+        self.chat_active = True
+        self.handler = self.handle_chat_input
+        self.write("학습 질문", "title")
+        self.write("등록된 학습 자료나 내 학습 기록을 물어보세요. 0 또는 /back은 메뉴로 돌아갑니다.", "muted")
+        if self.chat_service is None:
+            self.write("학습 질문 저장소가 연결되지 않았습니다.", "bad")
+        self.set_option_buttons((("0", "메뉴로 돌아가기"),))
+        self.status_var.set("학습 질문 | Enter 제출 | Esc 메뉴")
+
+    def handle_chat_input(self, value: str) -> None:
+        if value in ("0", "/back"):
+            self.show_main_menu()
+            return
+        if not value or self.chat_busy or self.chat_service is None:
+            return
+        self.chat_generation += 1
+        generation = self.chat_generation
+        self.chat_busy = True
+        self.status_var.set("학습 질문을 확인하고 있습니다. | Esc 메뉴")
+        service, results = self.chat_service, self.chat_results
+
+        def ask() -> None:
+            try:
+                response = service.ask(value)
+            except Exception as error:
+                response = error
+            results.put((generation, response))
+
+        self.chat_after_id = self.root.after(50, self.poll_chat_results)
+        Thread(target=ask, daemon=True).start()
+
+    def poll_chat_results(self) -> None:
+        self.chat_after_id = None
+        if self._closed:
+            return
+        while True:
+            try:
+                generation, response = self.chat_results.get_nowait()
+            except Empty:
+                break
+            if generation != self.chat_generation or not self.chat_active:
+                continue
+            self.chat_busy = False
+            if isinstance(response, Exception):
+                self.write("학습 질문을 처리할 수 없습니다. 다시 질문해 주세요.", "bad")
+            else:
+                self.write(response.answer, "bad" if response.code == "DATABASE_ERROR" else None)
+                labels = tuple(dict.fromkeys(source["label"] for source in response.sources))
+                if labels:
+                    self.write("출처: " + ", ".join(labels), "muted")
+                if response.suggestions:
+                    self.write("다음과 같이 질문해 보세요.", "muted")
+                    for suggestion in response.suggestions:
+                        self.write(f"- {suggestion}")
+            self.status_var.set("학습 질문 | Enter 제출 | Esc 메뉴")
+        if self.chat_busy and self.chat_active:
+            self.chat_after_id = self.root.after(50, self.poll_chat_results)
 
     def show_kana_level_menu(self, script: str, label: str, quiz_kind: str) -> None:
         self.handler = lambda value: self.handle_kana_level_input(script, label, quiz_kind, value)
@@ -502,6 +617,7 @@ class KanaTrainerApp:
 
     def start_romaji_quiz(self, title: str, entries: tuple[KanaEntry, ...], *, mode: str = "romaji") -> None:
         prepared = prepare_romaji_game_session(title, entries, mode=mode)
+        self.learning_service.begin_session()
         self.session = QuizSession(
             title=prepared.title,
             mode=prepared.mode,
@@ -526,6 +642,7 @@ class KanaTrainerApp:
         mode: str = "word",
     ) -> None:
         prepared = prepare_word_meaning_game_session(title, items, mode=mode)
+        self.learning_service.begin_session()
         self.session = QuizSession(
             title=prepared.title,
             mode=prepared.mode,
@@ -562,11 +679,12 @@ class KanaTrainerApp:
     def handle_word_meaning_answer(self, value: str) -> None:
         session = self.require_session()
         result = submit_word_meaning_answer(session, value)
+        self.learning_service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                                            is_correct=result.is_correct, question_kind="meaning", mode=session.mode)
         if result.is_correct:
             self.write("정답.", "good")
             self.write(f"연속 정답: {session.streak}", "muted")
         else:
-            self.learning_service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (result.correct_answer, "answer"), (".", "bad")))
             self.write(f"남은 목숨: {session.lives}/{KANA_GAME_LIVES}", "bad" if session.lives <= 1 else "muted")
         if result.finished:
@@ -593,11 +711,12 @@ class KanaTrainerApp:
     def handle_romaji_answer(self, value: str) -> None:
         session = self.require_session()
         result = submit_romaji_answer(session, value)
+        self.learning_service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                                            is_correct=result.is_correct, question_kind="reading", mode=session.mode)
         if result.is_correct:
             self.write("정답.", "good")
             self.write(f"연속 정답: {session.streak}", "muted")
         else:
-            self.learning_service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (result.correct_answer, "answer"), (".", "bad")))
             if session.lives is not None:
                 self.write(f"남은 목숨: {session.lives}/{KANA_GAME_LIVES}", "bad" if session.lives <= 1 else "muted")
@@ -608,6 +727,7 @@ class KanaTrainerApp:
 
     def start_choice_quiz(self, title: str, entries: tuple[KanaEntry, ...], *, mode: str = "choice") -> None:
         prepared = prepare_choice_session(title, entries, mode=mode)
+        self.learning_service.begin_session()
         self.session = QuizSession(
             title=prepared.title,
             mode=prepared.mode,
@@ -640,10 +760,11 @@ class KanaTrainerApp:
     def handle_choice_answer(self, value: str) -> None:
         session = self.require_session()
         result = submit_choice_answer(session, value)
+        self.learning_service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                                            is_correct=result.is_correct, question_kind="reading", mode=session.mode)
         if result.is_correct:
             self.write("정답.", "good")
         else:
-            self.learning_service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (result.correct_answer, "answer"), (".", "bad")))
         if result.finished:
             self.finish_session()
@@ -652,6 +773,7 @@ class KanaTrainerApp:
 
     def start_matching_quiz(self, *, level: int | None = None, mode: str = "matching") -> None:
         prepared = prepare_matching_session(self.content, level=level, mode=mode)
+        self.learning_service.begin_session()
         self.session = QuizSession(
             title=prepared.title,
             mode=prepared.mode,
@@ -686,10 +808,11 @@ class KanaTrainerApp:
     def handle_matching_answer(self, value: str) -> None:
         session = self.require_session()
         result = submit_choice_answer(session, value, compare_symbol=True)
+        self.learning_service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                                            is_correct=result.is_correct, question_kind="reading", mode=session.mode)
         if result.is_correct:
             self.write("정답.", "good")
         else:
-            self.learning_service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (result.correct_answer, "answer"), (".", "bad")))
         if result.finished:
             self.finish_session()
@@ -707,6 +830,7 @@ class KanaTrainerApp:
 
     def start_particle_meaning_quiz(self) -> None:
         prepared = prepare_particle_meaning_session(self.content)
+        self.learning_service.begin_session()
         self.session = QuizSession(
             title=prepared.title,
             mode=prepared.mode,
@@ -740,6 +864,8 @@ class KanaTrainerApp:
     def handle_particle_answer(self, value: str) -> None:
         session = self.require_session()
         result = submit_choice_answer(session, value)
+        self.learning_service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                                            is_correct=result.is_correct, question_kind="particle", mode=session.mode)
         if result.is_correct:
             self.write("정답.", "good")
         else:
@@ -751,6 +877,7 @@ class KanaTrainerApp:
 
     def start_example_romaji_quiz(self) -> None:
         prepared = prepare_example_romaji_session(self.content)
+        self.learning_service.begin_session()
         self.session = QuizSession(
             title=prepared.title,
             mode=prepared.mode,
@@ -786,10 +913,11 @@ class KanaTrainerApp:
     def handle_example_answer(self, value: str) -> None:
         session = self.require_session()
         result = submit_romaji_answer(session, value)
+        self.learning_service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                                            is_correct=result.is_correct, question_kind="reading", mode=session.mode)
         if result.is_correct:
             self.write("정답.", "good")
         else:
-            self.learning_service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (result.correct_answer, "answer"), (".", "bad")))
         if result.finished:
             self.finish_session()
@@ -798,6 +926,7 @@ class KanaTrainerApp:
 
     def start_confusing_character_quiz(self) -> None:
         prepared = prepare_confusing_character_session(self.content)
+        self.learning_service.begin_session()
         self.session = QuizSession(
             title=prepared.title,
             mode=prepared.mode,
@@ -841,10 +970,11 @@ class KanaTrainerApp:
     def handle_confusing_answer(self, value: str) -> None:
         session = self.require_session()
         result = submit_choice_answer(session, value, compare_symbol=True)
+        self.learning_service.record_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer,
+                                            is_correct=result.is_correct, question_kind="reading", mode=session.mode)
         if result.is_correct:
             self.write("정답.", "good")
         else:
-            self.learning_service.record_wrong_answer(result.wrong_symbol, result.wrong_expected, result.wrong_answer)
             self.write_segments((("오답. ", "bad"), ("정답은 ", "bad"), (result.correct_answer, "answer"), (".", "bad")))
         self.write(f"힌트: {session.current_hint}", "muted")
         if result.finished:
@@ -887,6 +1017,7 @@ class KanaTrainerApp:
             self.write("메뉴로 돌아가려면 Enter 또는 Esc를 누르세요.", "muted")
             self.handler = lambda _value: self.show_main_menu()
             return
+        self.learning_service.begin_session()
         self.session = QuizSession(
             title=prepared.title,
             mode=prepared.mode,
@@ -1002,17 +1133,26 @@ class KanaTrainerApp:
 
 
 def create_gui_app(root: tk.Tk) -> KanaTrainerApp:
+    database = create_learning_database()
     return KanaTrainerApp(
         root,
         settings_store=create_settings_store(),
-        content=create_kana_content_repository(),
-        wrong_answers=create_wrong_answer_store(),
-        study_history=create_study_history_store(),
+        content=create_kana_content_repository(database),
+        wrong_answers=create_wrong_answer_store(database),
+        study_history=create_study_history_store(database),
+        chat_service=create_chat_service(database),
     )
 
 
 def run_gui() -> int:
     root = tk.Tk()
-    create_gui_app(root)
+    try:
+        create_gui_app(root)
+    except (sqlite3.Error, OSError, ValueError) as error:
+        try:
+            messagebox.showerror("학습 저장소 오류", f"학습 DB 또는 기존 JSON 파일을 읽을 수 없습니다. 파일과 경로를 확인해 주세요. ({error})", parent=root)
+        finally:
+            root.destroy()
+        return 2
     root.mainloop()
     return 0

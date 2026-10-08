@@ -29,6 +29,7 @@ class TerminalRenderingTests(unittest.TestCase):
                 ("8", "오답 기록 보기"),
                 ("9", "학습 기록 보기"),
                 ("10", "일본어.md 참고 자료 보기"),
+                ("11", "학습 질문"),
                 ("0", "종료"),
             ),
         )

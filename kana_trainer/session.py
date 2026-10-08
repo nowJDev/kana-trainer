@@ -11,7 +11,7 @@ from .domain import (
     summarize_study_records,
     unlocked_kana_level_from_records,
 )
-from .ports import StudyHistoryRepository, WrongAnswerRepository
+from .ports import AnswerAttemptRepository, StudyHistoryRepository, WrongAnswerRepository
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,18 @@ class LearningSessionService:
     ):
         self.wrong_answers = wrong_answers
         self.study_history = study_history
+
+    def begin_session(self) -> None:
+        if isinstance(self.study_history, AnswerAttemptRepository):
+            self.study_history.begin_session()
+
+    def record_answer(self, symbol: str, expected: str, answer: str, *, is_correct: bool,
+                      question_kind: str, mode: str) -> None:
+        if isinstance(self.study_history, AnswerAttemptRepository):
+            self.study_history.record_attempt(symbol, expected, answer, is_correct=is_correct,
+                                              question_kind=question_kind, mode=mode)
+        elif not is_correct:
+            self.record_wrong_answer(symbol, expected, answer)
 
     def record_wrong_answer(self, symbol: str, expected: str, answer: str) -> None:
         if self.wrong_answers is None:

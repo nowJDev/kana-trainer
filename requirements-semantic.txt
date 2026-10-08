@@ -1,0 +1,5 @@
+# 로컬 의미 분류를 켤 때만 설치하는 선택적 의존성이다.
+# coding: utf-8
+onnxruntime>=1.20,<2
+tokenizers>=0.20,<0.24
+numpy>=1.26,<3

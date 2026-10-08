@@ -22,13 +22,15 @@ class GuiFontTests(unittest.TestCase):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         base_path = Path(temp_dir.name)
-        return KanaTrainerApp(
+        app = KanaTrainerApp(
             root,
             settings_store=SettingsStore(base_path / "settings.json"),
             content=StaticKanaContentRepository(),
             wrong_answers=WrongAnswerStore(base_path / "wrong.json"),
             study_history=StudyHistoryStore(base_path / "history.json"),
         )
+        root.update_idletasks()
+        return app
 
     def test_choose_display_font_prefers_nanum_gothic(self):
         available = ("MS Gothic", "Meiryo", "Yu Gothic UI", "나눔고딕")
@@ -132,7 +134,7 @@ class GuiFontTests(unittest.TestCase):
 
             app.start_romaji_quiz("히라가나 연습", (("あ", "a"),))
 
-            self.assertEqual(app.option_frame.winfo_children(), ())
+            self.assertFalse(app.option_frame.winfo_children())
         finally:
             root.destroy()
 

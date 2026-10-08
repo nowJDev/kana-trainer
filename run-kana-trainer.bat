@@ -3,6 +3,11 @@
 chcp.com 65001 >nul
 cd /d "%~dp0"
 
+if exist "%~dp0.venv\Scripts\pythonw.exe" (
+    start "" "%~dp0.venv\Scripts\pythonw.exe" -m kana_trainer --gui %*
+    exit /b
+)
+
 where pythonw.exe >nul 2>nul
 if %errorlevel%==0 (
     start "" pythonw.exe -m kana_trainer --gui %*
