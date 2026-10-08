@@ -45,4 +45,12 @@ $env:KANA_TRAINER_HISTORY_PATH = Join-Path $testRoot "history.json"
 
 모델이 없어도 규칙 질의를 처리한다. 보수적인 점수·마진 때문에 일부 지원 표현은 UNKNOWN으로 거절되며 표현을 바꾸어야 한다. 기존 날짜 없는 오답은 기간 통계에서 제외한다. 기존 세션만으로는 항목 종류·제출 유형별 예정 문항 수를 알 수 없다. 앱의 로컬 날짜를 사용한다. 긴 대화 문맥은 보존하지 않는다.
 
-원격 GitHub 릴리스, 다른 PC·운영체제, 장시간 부하와 모든 한국어 표현은 검증하지 않았다. Windows exe를 다른 PC에서 사용할 때 모델은 별도 복사 또는 설치해야 한다. 설치·백업·복구 방법은 [README](../README.md)를 따른다.
+다른 PC·운영체제, 장시간 부하와 모든 한국어 표현은 검증하지 않았다. Windows exe를 다른 PC에서 사용할 때 모델은 별도 복사 또는 설치해야 한다. 설치·백업·복구 방법은 [README](../README.md)를 따른다.
+
+## 원격 배포와 정리.
+
+2026-10-08 후속 요청으로 전체 커밋·푸시·필요한 병합·임시 파일 정리와 인수인계를 승인받았다. 기능 커밋 `1544ac0`은 main에 병합하고 origin/main에 일반 푸시했다. 추가 병합할 열린 PR이나 원격 변경은 없었다.
+
+[GitHub Release 작업](https://github.com/nowJDev/kana-trainer/actions/runs/37738198434)은 전체 161개 테스트(9.274초), Windows exe 빌드, [v0.4.0 릴리스](https://github.com/nowJDev/kana-trainer/releases/tag/v0.4.0) 게시를 모두 성공했다. 공개 asset은 KanaTrainer.exe 하나다. 로컬 실행 파일의 실제 질의·종료를 검증했으며, CI가 만든 별도 실행 파일의 GUI 실동작은 아직 확인하지 않았다.
+
+이전 v0.3.1 exe/portable zip, 이전 build와 Python 캐시, 완료된 feature/db-learning-chat 작업 트리·브랜치, 테스트 임시 폴더 9개를 정리했다. 최신 로컬 dist/KanaTrainer.exe와 실행용 .venv, 사용자 DB·기존 JSON·백업·설정·로컬 모델은 보존했다. 과거 Git 커밋·태그·GitHub 릴리스는 변경 이력으로 유지한다. 인수인계 문서는 사용자 전역 handovers 폴더에 별도로 작성한다.
