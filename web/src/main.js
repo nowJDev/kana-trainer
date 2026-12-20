@@ -1,4 +1,5 @@
 // 학습 화면 전환과 답안 저장, 질문 및 백업 복원을 연결한다.
+import { selectTheme } from './ui/theme.js';
 import { openStore } from './storage/db.js';
 import { parseFiles, exportBackup } from './import/files.js';
 import { ask } from './chat/ask.js';
@@ -20,7 +21,9 @@ document.documentElement.style.setProperty('--size', font+'px');
 let store, snapshot, run, mode, pending, preview, lastResult;
 let section = 'home';
 let busy = false;
-let original;
+let original, entry, pendingNavigation;
+let route = 'home';
+history.scrollRestoration = 'manual';
 const stamp = d => new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,19);
 const setStatus = text => { $('#status').textContent = text; };
 function showError(error, target = $('#notice') || app) {
@@ -42,10 +45,19 @@ async function guarded(action) {
   busy = true;
   try { await action(); }
   catch (error) { showError(error); }
-  finally { busy = false; }
+  finally {
+    busy = false;
+    if (pendingNavigation) {
+      const {key,scroll} = pendingNavigation;
+      pendingNavigation = null;
+      await guarded(()=>openSection(key,false,scroll));
+    }
+  }
 }
 
 function paint(html, focus = true) {
+  $('header').hidden = !!run;
+  $('.skip').hidden = !!run;
   app.innerHTML = html;
   if (focus) {
     app.focus({ preventScroll: true });
@@ -53,9 +65,17 @@ function paint(html, focus = true) {
   }
 }
 
-async function openSection(key, push = true) {
-  section = Object.hasOwn(view.names,key) ? key : 'home';
-  if (push && location.hash !== '#'+section) history.pushState(null, '', '#'+section);
+async function openSection(key, push = true, restoreScroll = null) {
+  const base = key.split('/')[0];
+  section = Object.hasOwn(view.names,base) ? base : 'home';
+  const {tab,area} = library.route(key);
+  route = section==='reference' && key.includes('/') ? 'reference/'+tab+
+    (['hiragana','katakana'].includes(tab) && key.split('/')[2] ? '/'+area : '') : section;
+  if (push && location.hash !== '#'+route) {
+    history.replaceState({scroll:window.scrollY},'');
+    history.pushState(null, '', '#'+route);
+  }
+  entry = null;
   run = mode = pending = preview = lastResult = null;
   document.title = view.names[section] + ' · Kana Trainer';
   // 이전 화면에서 새 경로의 동작이 실행되지 않도록 읽기 중에는 탐색을 잠근다.
@@ -69,6 +89,10 @@ async function openSection(key, push = true) {
     store?.close();
     store = snapshot = null;
   }
+  if (section==='reference' && tab==='original') {
+    try { original ??= (await import('../../일본어.md?raw')).default; }
+    catch { original = null; }
+  }
   $('header').innerHTML = view.navigation(section);
   $('header').inert = app.inert = false;
   const warning = failure ? `<p role="alert">${esc(failure.message)} <button id="retry" class="outline">다시 시도</button></p>` : '';
@@ -77,34 +101,82 @@ async function openSection(key, push = true) {
     history: () => view.history(snapshot),
     wrong: () => view.wrong(snapshot),
     chat: library.chat,
-    reference: () => library.reference('hiragana'),
+    reference: () => library.reference(tab,original,area),
     settings: () => library.settings(font,!store),
   };
   const blocked = failure && ['home','wrong','history'].includes(section);
   paint(warning + (blocked ? '<p>참고 자료와 자료에 대한 질문은 계속 이용할 수 있습니다.</p>' : screens[section]()));
+  if (restoreScroll!=null) window.scrollTo(0,restoreScroll);
+  else if (section==='reference' && $('#jump') && area!=='basic') {
+    $('#'+area).focus({preventScroll:true});
+    $('#'+area).scrollIntoView();
+  }
 }
 
 function navigate(key, push = true) {
   if (run) {
     confirmAction('연습을 그만할까요?',`제출한 답안 ${run.index}개는 남고, 이번 회차는 완료 기록에서 제외됩니다.`,
-      'leave','그만하기',()=>openSection(key,push));
+      'leave','그만하기',returnToEntry);
   } else guarded(()=>openSection(key,push));
 }
 
-function begin(selected, level) {
+async function returnToEntry() {
+  const start = entry;
+  await openSection(section,false);
+  if (!store || !start) return;
+  if (start.mode) {
+    mode = start.mode;
+    paint(view.levels(mode,snapshot.sessions));
+  }
+  const target = $(start.selector);
+  if (target && !target.disabled) target.focus();
+  else {
+    const heading = $('main h1');
+    if (heading) {
+      heading.tabIndex = -1;
+      heading.focus();
+    }
+  }
+}
+
+async function startRun(selected,level,source) {
+  snapshot = await store.snapshot();
+  if (source?.dataset.quick && unlocked(snapshot.sessions,selected)!==level) {
+    await openSection('home',false);
+    showError(new Error('열린 단계가 바뀌었어요. 다시 선택해 주세요.'));
+    return;
+  }
   const script = ['hiragana','katakana'].includes(selected) ? selected : '';
   const setup = prepare(script?'romaji':selected,script,level,snapshot);
-  if (!setup.questions.length) throw new Error('연습할 문제가 없습니다.');
+  if (!setup.questions.length) {
+    await openSection('wrong');
+    setStatus('현재 읽기 복습 대상이 없습니다.');
+    return;
+  }
+  if (source) {
+    const attr = source.dataset.quick ? 'quick' : source.dataset.level ? 'level' : 'mode';
+    entry = {mode:attr==='level'?selected:null, selector:'[data-'+attr+'="'+source.dataset[attr]+'"]'};
+  }
+  // 연속 회차는 시작할 때 만든 탐색 항목 하나를 공유한다.
+  if (source && !history.state?.exercise) history.pushState({exercise:true},'','#'+section);
+  else history.replaceState({exercise:true},'','#'+section);
   run = { ...setup, selected, levelMode:level ? selected : null, runId:crypto.randomUUID(),
     correct:0, streak:0, bestStreak:0, index:0, generation:snapshot.generation };
   paint(view.quiz(run));
   $('#romaji')?.focus();
+  if (!$('#romaji')) setStatus(run.title+' 첫 문제 '+setup.questions[0].prompt);
 }
 
 async function submit(value) {
-  if (!run) return;
+  if (!run || $('#restart')) return;
   const q = run.questions[run.index];
-  const marked = grade(q, value);
+  let marked;
+  try { marked = grade(q, value); }
+  catch (error) {
+    showError(error);
+    $('#romaji')?.focus();
+    return;
+  }
   const state = progress(run,marked.isCorrect);
   const number = run.index + 1;
   const finished = number === run.questions.length || state.lives === 0;
@@ -118,17 +190,26 @@ async function submit(value) {
   const session = finished ? {...shared,title:run.title,script:run.script,correct:state.correct,questions:run.questions.length} : null;
   const input = $('#romaji');
   if (input) input.readOnly = true;
+  const delay = setTimeout(()=>setStatus('저장 중…'),350);
   try {
     await store.submit(attempt, session, run.generation);
   } catch (error) {
     if (input) input.readOnly = false;
     $('#notice').innerHTML = `<p role="alert">${esc(error.message)} 답안이 저장되지 않았습니다.</p>
       ${error.code==='CONFLICT'?'':'<button id="resubmit" class="outline">다시 저장</button>'}`;
-    pending = value;
+    pending = error.code==='CONFLICT' ? null : value;
+    setStatus('');
+    if (error.code==='CONFLICT') {
+      $('#notice').insertAdjacentHTML('beforeend','<button class="outline" id="restart">최신 기록 열기</button>');
+      if (input) input.readOnly = true;
+      for (const button of app.querySelectorAll('[data-pick], #answer button')) button.disabled = true;
+    } else if (!input) {
+      for (const button of app.querySelectorAll('[data-pick]')) button.setAttribute('aria-pressed',String(button.dataset.pick===value));
+    }
     return;
-  }
+  } finally { clearTimeout(delay); }
   pending = null;
-  const last = {...marked,symbol:q.symbol,after:q.after};
+  const last = {...marked,prompt:q.prompt,latin:['choice','confusing'].includes(run.kind),after:q.after};
   Object.assign(run,state,{index:number,last});
   const message = (marked.isCorrect?'정답. ':'오답. 정답은 ')+marked.correctLabel+'. '+(q.after || '');
   if (finished) {
@@ -195,33 +276,36 @@ async function askQuestion(message) {
 }
 
 async function handle(button) {
-  const {level,mode:selected,pick,tab,ask:example,size} = button.dataset;
-  if (selected) {
-    snapshot = await store.snapshot();
+  const {level,mode:selected,pick,ask:example,size} = button.dataset;
+  if (button.dataset.quick) {
+    await startRun(button.dataset.quick,Number(button.dataset.shown),button);
+  } else if (selected) {
     if (['hiragana','katakana','choice','matching'].includes(selected)) {
+      snapshot = await store.snapshot();
       mode = selected;
+      lastResult = null;
       paint(view.levels(mode,snapshot.sessions));
-    } else begin(selected);
-  } else if (level) begin(mode,Number(level));
+    } else await startRun(selected,undefined,button);
+  } else if (level) await startRun(mode,Number(level),button);
   else if (pick) await submit(pick);
   else if (example) await askQuestion(example);
-  else if (tab) {
-    if (tab==='original') original ??= (await import('../../일본어.md?raw')).default;
-    paint(library.reference(tab,original),false);
-    $('[aria-pressed=true]').focus({preventScroll:true});
-  } else if (size) {
+  else if (size) {
     font = clamp(font+Number(size));
     document.documentElement.style.setProperty('--size',font+'px');
     $('#size').textContent = font;
+    $('[data-size="-2"]').disabled = font<=12;
+    $('[data-size="2"]').disabled = font>=72;
     try { localStorage.setItem(fontKey,String(font)); }
     catch { $('#size-warning').textContent = '글자 크기는 이 탭에만 적용됩니다.'; }
   } else switch (button.id) {
+    case 'reask': $('#question').select(); break;
+    case 'restart': await returnToEntry(); break;
+    case 'next-level':
     case 'again':
-      snapshot = await store.snapshot();
-      begin(lastResult.selected,lastResult.level);
+      await startRun(lastResult.selected,Number(button.dataset.next)||lastResult.level);
       break;
     case 'exit': navigate(section); break;
-    case 'retry': await openSection(section,false); break;
+    case 'retry': await openSection(route,false); break;
     case 'resubmit': await submit(pending); break;
     case 'clear':
       confirmAction('오답을 초기화할까요?', '오답 목록과 복습 대상이 비워집니다. 제출 통계와 학습 기록은 남습니다.',
@@ -252,7 +336,18 @@ async function handle(button) {
         note.textContent = '기록을 저장하고 있어요. 완료될 때까지 이 탭을 열어 두세요.';
         target.before(note);
         try { await store.restore(parsed,current.generation,current.revision); }
-        finally { target.inert = false; note.remove(); }
+        catch (error) {
+          if (error.code!=='CONFLICT') throw error;
+          // 이전 비교표와 백업 권한을 폐기하고 새 스냅샷을 기준으로 재확인한다.
+          preview = null;
+          target.replaceChildren();
+          const latest = await store.snapshot();
+          preview = {parsed,current:latest};
+          target.innerHTML = library.compare(latest,parsed);
+          showError(new Error('다른 탭에서 기록을 변경했어요. 최신 비교표를 확인한 뒤 다시 진행하세요.'),target);
+          target.scrollIntoView({block:'start'});
+          return;
+        } finally { target.inert = false; note.remove(); }
         await openSection('history');
         setStatus('기록을 가져왔습니다.');
       });
@@ -264,14 +359,25 @@ document.addEventListener('click', event => {
   const link = event.target.closest('a[href^="#"]');
   if (link && !event.ctrlKey && !event.metaKey) {
     event.preventDefault();
-    if (!busy) navigate(link.hash.slice(1));
+    if (link.hash==='#app') {
+      app.focus();
+      app.scrollIntoView();
+    } else if (!busy) navigate(link.hash.slice(1));
     return;
   }
   const button = event.target.closest('main button:not([type=submit])');
   if (!button || button.form || event.detail>1 && button.dataset.pick) return;
   guarded(()=>handle(button));
 });
+app.addEventListener('input', event=>{
+  if (event.target.id==='romaji' && !$('#restart')) {
+    pending = null;
+    $('#notice').replaceChildren();
+  }
+});
 app.addEventListener('change',event=>{
+  if (event.target.id==='jump' && !busy) navigate('reference/'+event.target.dataset.script+'/'+event.target.value);
+  if (event.target.name==='theme') selectTheme(event.target.value);
   if (event.target.id==='files') guarded(()=>loadFiles(event.target));
 });
 app.addEventListener('submit',event=>{
@@ -289,11 +395,28 @@ document.addEventListener('keydown',event=>{
     event.preventDefault();
     navigate(section);
   }
-  if (run?.questions[run.index]?.choices && /^[1-4]$/.test(event.key)) guarded(()=>submit(event.key));
+  if (run?.questions[run.index]?.choices && /^[1-4]$/.test(event.key) && Number(event.key)<=run.questions[run.index].choices.length) guarded(()=>submit(event.key));
 });
-window.addEventListener('popstate',()=>{
+window.addEventListener('popstate', event=>{
   const key = location.hash.slice(1) || 'home';
-  if (busy || dialog.open || run) history.replaceState(null,'','#'+section);
-  if (!busy && !dialog.open) navigate(key,!!run);
+  if (run) {
+    history.pushState({exercise:true},'','#'+section);
+    if (!busy && !dialog.open) navigate(section);
+  } else if (busy && section==='reference' && !dialog.open) {
+    // 구역을 그리는 도중 뒤로 가기를 누르면 마지막 탐색을 읽기 완료 후 반영한다.
+    pendingNavigation = {key,scroll:event.state?.scroll};
+  } else if (busy || dialog.open) {
+    history.replaceState(null,'','#'+route);
+  } else guarded(()=>openSection(key,false,event.state?.scroll));
+});
+
+window.visualViewport?.addEventListener('resize',()=>{
+  const focused = document.activeElement;
+  if (focused?.matches('#romaji,#question')) {
+    const rect = focused.getBoundingClientRect();
+    const viewport = window.visualViewport;
+    if (rect.bottom>viewport.offsetTop+viewport.height-8 || rect.top<viewport.offsetTop)
+      focused.scrollIntoView({block:'center'});
+  }
 });
 guarded(()=>openSection(location.hash.slice(1),false));

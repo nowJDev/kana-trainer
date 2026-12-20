@@ -3,14 +3,28 @@
 <html lang="ko">
   <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1">
-    <meta name="theme-color" content="#faf9f6">
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <meta name="theme-color" content="#faf8f2">
+    <script>
+      // CSS가 로드되기 전에 저장된 선택과 기기 색상 모드를 반영한다.
+      (() => {
+        let mode;
+        try { mode = localStorage.getItem('kana-trainer:theme:v1'); } catch {}
+        const root = document.documentElement;
+        root.dataset.preference = ['light','dark'].includes(mode) ? mode : 'system';
+        const dark = mode==='dark' || (mode!=='light' && window.matchMedia?.('(prefers-color-scheme: dark)').matches);
+        root.dataset.theme = dark ? 'dark' : 'light';
+        root.style.colorScheme = root.dataset.theme;
+        if (dark) document.querySelector('meta[name="theme-color"]').content = '#151d29';
+      })();
+    </script>
     <meta name="description" content="히라가나와 가타카나를 읽고, 짝을 맞추고, 틀린 문자만 다시 연습하세요. 일본어 입력기 없이 사용할 수 있습니다.">
     <link rel="icon" href="./fan.svg">
     <link rel="stylesheet" href="./style.css">
     <title>Kana Trainer</title>
   </head>
   <body>
+    <a class="skip" href="#app">본문으로 건너뛰기</a>
     <header></header>
     <main id="app" tabindex="-1"><p>학습 자료를 준비하고 있습니다.</p></main>
     <div class="sr" role="status" id="status"></div>

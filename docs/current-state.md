@@ -1,5 +1,11 @@
 # 현재 구현과 검증 상태.
 
+## 웹 학습 노트.
+
+[학습 노트 설계](superpowers/specs/2026-12-20-notebook-design.md)와 [구현 계획](superpowers/plans/2026-12-20-notebook.md)에 따라 홈 바로 시작·읽기 복습, 모바일 하단 탐색, 집중 풀이, 회차·제출 비교와 참고 자료 구역 이동을 적용했다. 설정에서 기기 설정·라이트·다크를 선택한다. 테마는 기록 백업과 별도로 보존한다. 다른 탭에서 기록을 변경하면 복원 전 최신 비교표와 백업을 다시 확인한다.
+
+[검토와 재현 방법](reviews/2026-12-20-notebook.md)에 브라우저 검사 및 실제 기기에서 추가 확인할 내용을 기록했다.
+
 ## 웹 기본판.
 
 Windows v0.4.0의 학습 동작을 기준으로 브라우저에서 동작하는 기본판을 구현했다. [승인 설계](superpowers/specs/2026-12-20-web-transition-design.md), [구현 계획](superpowers/plans/2026-12-20-web-transition.md), [검토 기록](reviews/2026-12-20-web.md)을 참고한다. 웹 진입점은 `web/index.html`, 로컬 실행은 `start.bat`이다. 기존 GUI는 `run-kana-trainer.bat`을 사용한다.
