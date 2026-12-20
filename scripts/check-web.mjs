@@ -1,6 +1,6 @@
 // 실제 브라우저에서 학습, 중단, 오답, 질문과 기록 이전을 검증한다.
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright-core';
+import { chromium, firefox, webkit } from 'playwright-core';
 import { preview } from 'vite';
 import data from '../web/src/data/content.json' with { type: 'json' };
 
@@ -8,14 +8,19 @@ const server = process.env.CHECK_URL ? null : await preview({ preview: { port: 4
 const url = process.env.CHECK_URL || server.resolvedUrls.local[0];
 let browser;
 try {
-  browser = await chromium.launch({ channel: process.env.CHROME_CHANNEL || 'chrome' });
+  const channel = process.env.CHROME_CHANNEL || 'chrome';
+  const engine = { firefox, webkit }[channel] || chromium;
+  browser = await engine.launch(engine === chromium ? { channel } : {});
   const page = await browser.newPage();
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
   page.on('response', res => { if (res.status() >= 400) errors.push(res.url()); });
   const click = selector => page.locator(selector).first().click();
-  const go = name => click('[href="#' + name + '"]');
+  const go = async name => {
+    await click('[href="#' + name + '"]');
+    await page.locator('header:not([inert]) [href="#' + name + '"][aria-current]').waitFor();
+  };
   const text = value => page.getByText(value, { exact: false }).first().waitFor();
   const start = async kind => {
     if (!await page.locator('.landscapes').isVisible()) await go('home');
@@ -83,6 +88,51 @@ try {
   await page.locator('[role="alert"]').waitFor();
   await go('history');
   await text('16 / 20');
+  await go('wrong');
+  await click('#clear');
+  await click('#confirm-clear');
+  await text('아직 오답이 없어요.');
+  await go('settings');
+  await page.locator('#files').setInputFiles({ name: 'backup.json', mimeType: 'application/json',
+    buffer: await (await import('node:fs/promises')).readFile(backup) });
+  assert.equal(await page.locator('#restore').isDisabled(), true);
+  await Promise.all([page.waitForEvent('download'), click('#before-restore')]);
+  await click('#restore');
+  await click('#confirm-restore');
+  await text('16 / 20');
+  await go('wrong');
+  await text('읽기 오답');
+  await page.setViewportSize({ width: 360, height: 800 });
+  await start('katakana');
+  await page.locator('#romaji').fill('a');
+  await page.locator('#romaji').dispatchEvent('keydown',{key:'Enter',isComposing:true});
+  assert.equal(await page.locator('#position').textContent(), '1 / 20');
+  await click('#exit');
+  await click('#leave');
+  await go('settings');
+  await click('[data-size="2"]');
+  await page.reload();
+  await text('26');
+  await page.locator('#files').setInputFiles({
+    name:'history.json', mimeType:'application/json',
+    buffer: Buffer.from(JSON.stringify({sessions:[{title:'기존',mode:'romaji',correct:1,questions:2,created_at:'2026-10-01'}]})),
+  });
+  await page.locator('#import-preview [role=alert]').waitFor();
+  assert.equal(await page.locator('#restore').isDisabled(), true);
+  if (process.env.CHECK_FIXTURE) {
+    await page.locator('#files').setInputFiles(process.env.CHECK_FIXTURE);
+    await Promise.all([page.waitForEvent('download'),click('#before-restore')]);
+    await click('#restore');
+    await click('#confirm-restore');
+    await text('19 / 20');
+    await go('home');
+    await click('[data-mode="katakana"]');
+    await click('[data-level="4"]');
+    await page.locator('[data-pick]').first().waitFor();
+    assert.equal(await page.locator('[data-pick]').count(),4);
+    await click('[data-pick="1"]');
+    await text('2 / 20');
+  }
   assert.deepEqual(errors, []);
   console.log('학습·중단·해금·오답·질문·자료·백업 검사 통과', url);
 } finally {

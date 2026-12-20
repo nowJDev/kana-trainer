@@ -1,19 +1,20 @@
-<!-- 웹 개발 서버와 배포 파일의 로딩을 확인하는 시작 화면이다. -->
+<!-- 가나 학습 화면, 안내 메시지와 확인 창을 담는다. -->
 <!doctype html>
 <html lang="ko">
   <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Kana Trainer · 개발 환경</title>
-    <link rel="icon" href="data:,">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#faf9f6">
+    <meta name="description" content="히라가나와 가타카나를 읽고, 짝을 맞추고, 틀린 문자만 다시 연습하세요. 일본어 입력기 없이 사용할 수 있습니다.">
+    <link rel="icon" href="./fan.svg">
     <link rel="stylesheet" href="./style.css">
+    <title>Kana Trainer</title>
   </head>
   <body>
-    <main>
-      <div lang="ja" aria-hidden="true">あ<span>ア</span></div>
-      <h1>Kana Trainer</h1>
-      <p>웹 개발 환경이 준비됐습니다.</p>
-      <p>학습 기능은 아직 설계 중입니다. 기존 버전은<br><code>run-kana-trainer.bat</code>으로 실행할 수 있습니다.</p>
-    </main>
+    <header></header>
+    <main id="app" tabindex="-1"><p>학습 자료를 준비하고 있습니다.</p></main>
+    <div class="sr" role="status" id="status"></div>
+    <dialog aria-labelledby="dialog-title"></dialog>
+    <script type="module" src="./src/main.js"></script>
   </body>
 </html>

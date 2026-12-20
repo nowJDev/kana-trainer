@@ -1,0 +1,7 @@
+<!-- 접은 부채 모양의 가나 트레이너 표식이다. -->
+<svg viewBox="0 0 44 42" xmlns="http://www.w3.org/2000/svg">
+  <path d="M22 35 1 17Q22 -9 43 17Z" fill="#e64c39"/>
+  <path d="M22 35 9 10 16 6ZM22 35 23 5 31 7ZM22 35 37 11 43 17Z" fill="#c83127"/>
+  <path d="M13 38 22 30 31 38M22 30 8 12M22 30 17 5M22 30 28 5M22 30 37 12" stroke="#fff4e5" stroke-width="1.7" fill="none"/>
+  <path d="M14 38 19 33Q22 30 25 33L30 38" stroke="#252b37" stroke-width="3" stroke-linecap="round" fill="none"/>
+</svg>

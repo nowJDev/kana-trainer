@@ -16,3 +16,9 @@ test('Pages 하위 경로의 스타일 파일이 빌드 결과에 포함된다',
   assert.ok(link, 'Pages 하위 경로를 가리키는 CSS 링크가 필요합니다.');
   assert.ok(output.some(file => file.fileName === link[1]));
 });
+
+test('웹 배포본에 DB 읽기 모듈이 포함되고 개인 기록이 없다', async () => {
+  const { output } = await build({ logLevel: 'error', build: { write: false } });
+  assert.ok(output.some(file => file.fileName.endsWith('.wasm')));
+  assert.ok(!output.some(file => /\.(db|pem|key|onnx)$|wrong-answers|study-history/.test(file.fileName)));
+});
