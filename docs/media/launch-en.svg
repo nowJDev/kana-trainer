@@ -1,0 +1,9 @@
+<!-- 공개 학습 화면을 여는 README 버튼이다. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="222" height="46" viewBox="0 0 222 46" role="img" aria-labelledby="title">
+  <title id="title">Start learning</title>
+  <rect x=".5" y=".5" width="221" height="45" rx="10" fill="#aa3024" stroke="#f5866e"/>
+  <circle cx="25" cy="23" r="12" fill="#fff5e4"/>
+  <path d="M22 17.5 31 23 22 28.5Z" fill="#aa3024"/>
+  <text x="112" y="29" text-anchor="middle" font-family="Segoe UI,Apple SD Gothic Neo,Malgun Gothic,sans-serif" font-size="16" font-weight="700" fill="#fff">Start learning</text>
+  <path d="M189 28 200 17m-10 0h10v10" stroke="#fff5e4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>
