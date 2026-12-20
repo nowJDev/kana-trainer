@@ -1,4 +1,5 @@
 // 확장 학습의 시작·중단·입력·저장과 연습 화면을 연결한다.
+import { practicePool, replacementPool, scopeTitle, limited } from './life/scope.js';
 import { beginner } from './paths.js';
 import { modes, levels, select, grade, analyze, unlocked, optionsFor, groups } from './engine.js';
 import { hub, configure, wrongView, historyView, questionView, note, resultView } from './screens.js';
@@ -32,7 +33,7 @@ export function createCourse({store,paint,guarded,confirmAction,openSection,stam
   }
   async function refresh() {
     historyData=await store.course();
-    state=analyze(historyData,day());
+    state=analyze(historyData,day(),byId);
   }
   async function open(route,sessions) {
     source=route;
@@ -42,12 +43,10 @@ export function createCourse({store,paint,guarded,confirmAction,openSection,stam
     else if (route==='history/course') draw(historyView(historyData));
     else draw(hub(stage,state,pool.length-catalog.length,historyData.runs.find(r=>r.mode==='daily' && r.day===day() && r.reason==='complete')));
   }
-  function showConfig(focus) {
-    const {domain,type,script,level,mode}=config;
-    const filtered=pool.filter(q=>(!q.audio||domain==='L'||config.sound) && (!domain||q.type[0]===domain)
-      && (!type||q.type===type) && (!script||q.script===script) && (!level||q.level===+level));
-    choices=select(filtered,config,state);
-    const html=configure(pool,config,choices.length);
+  function showConfig(focus,notice='') {
+    if (limited(config)) config.sound=false;
+    choices=select(practicePool(pool,config),config,state);
+    const html=configure(pool,config,choices.length,notice);
     if (focus) {
       paint(html,false);
       $('#'+focus)?.focus({preventScroll:true});
@@ -69,16 +68,31 @@ export function createCourse({store,paint,guarded,confirmAction,openSection,stam
   }
   async function start(opts,selected) {
     const {mode,level=0}=opts;
-    await refresh();
+    if (!selected) await refresh();
     const createdAt=stamp(today()),date=createdAt.slice(0,10);
     const first=mode==='daily' && historyData.runs.find(r=>r.mode===mode && r.day===date);
     const key=mode==='daily'?first?.seed??Number(date.replaceAll('-','')):opts.seed??seed();
-    const items=first?first.ids.map(id=>byId.get(id)):selected??select(pool,{...opts,seed:key},state);
+    const candidates=opts.filters&&!selected?practicePool(pool,opts.filters):pool;
+    // 사용자가 문자로 대체한 문제는 원래 유형 밖이어도 해당 오답만 다시 풀 수 있다.
+    if (opts.filters && opts.retryIds) {
+      for (const id of opts.retryIds) {
+        const row=byId.get(id);
+        if (row && !candidates.includes(row)) candidates.push(row);
+      }
+    }
+    const items=first?first.ids.map(id=>byId.get(id)):selected??select(candidates,{...opts,seed:key},state);
+    if (first && items.some(q=>!q || q.practiceOnly)) throw new Error('오늘 처음 푼 문제 중 사용할 수 없는 항목이 있어요. 다른 연습을 선택해 주세요.');
     if (!items.length || items.some(x=>!x)) throw new Error('현재 조건에 맞는 문항이 부족해요. 다른 연습을 선택해 주세요.');
-    const title=mode==='level'?'Lv. '+level+' '+levels[level-5]:modes[mode]+(first?' · 재도전':'');
+    const title=mode==='level'?'Lv. '+level+' '+levels[level-5]:modes[mode]+(first?' · 재도전':'')+scopeTitle(opts.filters);
     const row={mode,title,runId:crypto.randomUUID(),level,seed:key,createdAt,day:date,
       questions:items.length,ids:items.map(q=>q.id),version:'1',repeat:!!first};
-    await store.startCourse(row,historyData.generation);
+    try {
+      await store.startCourse(row,historyData.generation,selected?historyData.revision:undefined);
+    } catch(error) {
+      if (!selected || error.code!=='CONFLICT') throw error;
+      await refresh();
+      return showConfig(null,'다른 탭에서 기록이 바뀌어 문제를 다시 골랐어요. 문제 수를 확인한 뒤 시작하세요.');
+    }
     setup=opts;
     data=items;
     answers=[];
@@ -115,6 +129,7 @@ export function createCourse({store,paint,guarded,confirmAction,openSection,stam
     $('#course-controls').inert=false;
   }
   function next() {
+    setStatus('');
     const i=answers.length;
     q=data[i];
     order=optionsFor(q,run.seed+Math.imul(i+1,2654435761));
@@ -214,7 +229,7 @@ export function createCourse({store,paint,guarded,confirmAction,openSection,stam
     if (run.mode==='timer' && remaining<=0) return end('time');
     const marked=grade(q,value), now=today(), number=answers.length+1;
     const a={...marked,runId:run.runId,number,submissionId:run.runId+':'+number,createdAt:stamp(now),offset:-now.getTimezoneOffset(),
-      qid:q.id,type:q.type,group:q.group,goal:q.goal,prompt:q.prompt,text:q.transcript||q.text,
+      qid:q.id,type:q.type,group:q.group,goal:q.goal,prompt:q.context?q.prompt+' '+q.context:q.prompt,text:q.transcript||q.text,
       expected:q.answer,explain:(q.transcript?q.transcript+' · ':'')+q.explain,helped,elapsed:Math.round(performance.now()-started),
       replays,order:order.map(i=>(q.matches??q.options)[i]),scheduled:!['timer','survival'].includes(run.mode)&&!run.repeat};
     const rows=[...answers,a],lost=run.mode==='survival' && number-count(rows)===3;
@@ -225,7 +240,7 @@ export function createCourse({store,paint,guarded,confirmAction,openSection,stam
 
   async function replace() {
     const blocked=new Set(data.flatMap(groups));
-    const text=catalog.filter(x=>!x.picture && !x.groups && x.answer!==q.answer && !blocked.has(x.group));
+    const text=replacementPool(catalog,setup.filters).filter(x=>!x.picture && !x.groups && x.answer!==q.answer && !blocked.has(x.group));
     const area=q.type==='L01'?'K':q.type==='L05'?'R':'W';
     const candidates=text.filter(x=>x.type.startsWith(area));
     const replacement=select(candidates.length?candidates:text,{mode:'free',count:1,seed:run.seed+answers.length},state)[0];
@@ -272,12 +287,16 @@ export function createCourse({store,paint,guarded,confirmAction,openSection,stam
       return;
     }
     if (domain || activity==='custom') {
-      config={mode:domain?'free':'custom',domain:domain??'',level:'',script:'',type:'',sound:false,count:20,seed:seed()};
+      config={topic:'',band:'0',mode:domain?'free':'custom',domain:domain??'',level:'',script:'',type:'',sound:false,count:20,seed:seed()};
       return showConfig();
+    }
+    if (button.dataset.widen) {
+      config[button.dataset.widen]='';
+      return showConfig('course-'+button.dataset.widen);
     }
     if (level) return start({mode:'level',level:+level});
     if (activity) return start({mode:activity});
-    if (b==='begin') return start({mode:config.mode,seed:config.seed},choices);
+    if (b==='begin') return start({mode:config.mode,seed:config.seed,filters:{...config}},choices);
     if (b==='again') {
       if (setup.mode==='free'||setup.mode==='custom') {
         await refresh();
@@ -287,10 +306,11 @@ export function createCourse({store,paint,guarded,confirmAction,openSection,stam
       }
       return start(setup);
     }
-    if (b==='mistakes') return start({mode:'weak',goals:mistakes(answers)});
+    if (b==='mistakes') return start({mode:'weak',goals:mistakes(answers),filters:setup.filters,
+      retryIds:answers.filter(a=>!a.isCorrect).map(a=>a.qid)});
     if (b==='retry-wrong') {
       await refresh();
-      const goals=new Set([...state.targets.values()].filter(t=>t.open&&(!filter||filter===t.miss.type)).map(t=>t.goal));
+      const goals=new Set([...state.targets.values()].filter(t=>t.open&&!t.unavailable&&(!filter||filter===t.miss.type)).map(t=>t.goal));
       return start({mode:'weak',goals});
     }
     if (b==='clear') confirmAction('확장 오답을 비울까요?','확장 오답과 취약 추천을 비워요. 복습 일정과 학습 기록은 유지됩니다.',

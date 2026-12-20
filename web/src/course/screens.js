@@ -1,10 +1,11 @@
 // 확장 과정 선택, 연습 설정과 학습 기록을 학습 노트 스타일로 표시한다.
+import { topics, bands, usesScope, limited, widerOptions } from './life/scope.js';
 import { esc } from '../ui/views.js';
 import { icon } from '../ui/icons.js';
 import { domains, levels, modes, typeLabel, pass } from './engine.js';
 
 const badges = { K:'あ', W:'猫', G:'を', R:'文', D:'話', L:'音' };
-const examples = { K:'역매칭·조합', W:'뜻·철자·배열', G:'조사·문형', R:'어순·정보 찾기', D:'상황·대화', L:'소리·받아쓰기' };
+const examples = { K:'역매칭·조합', W:'어휘 1,500개', G:'조사 300문장 · 문형 100개', R:'어순·정보 찾기', D:'생활 대화 500장면', L:'소리·받아쓰기' };
 const activities = [
   ['daily','today','매일 같은 10문제'],['timer','time','60초 동안 빠르게'],
   ['survival','fire','목숨 3개 · 최대 50문제'],['exam','list','5개 영역 · 50문제'],
@@ -20,7 +21,7 @@ export function hub(limit, facts, listening, daily) {
     <div class="section-head"><h1>일본어 확장 학습</h1>
       <a href="#history/course">오늘 ${facts.today}문제 · 확장 기록 ${icon('next',16)}</a></div>
     <div class="course-panel">
-      <div><h2>자유 연습</h2><p>원하는 분야를 골라 내 속도로 공부하세요.</p></div>
+      <div><h2>자유 연습</h2><p>단어·문법·회화는 생활 주제와 난이도를 골라 연습할 수 있어요.</p></div>
       <button class="outline" data-activity="custom">${icon('settings',17)} 맞춤 연습</button>
     </div>
     <div class="subjects">${Object.entries(domains).map(([id,label])=>`
@@ -46,9 +47,13 @@ export function hub(limit, facts, listening, daily) {
 }
 
 const option=(key,label,active)=>`<option value="${esc(key)}" ${key===active?'selected':''}>${esc(label)}</option>`;
-export function configure(pool,filters,count) {
+const scopeOptions=(items,active)=>items.map((text,i)=>option(String(i),text,active)).join('');
+export function configure(pool,filters,count,notice='') {
   const {domain,mode,type,script,level}=filters;
   const custom=mode==='custom';
+  const scoped=usesScope(filters);
+  const restricted=limited(filters);
+  const wider=count?[]:widerOptions(pool,filters);
   const choices=pool.filter(q=>!domain||q.type[0]===domain);
   const types=[...new Set(choices.map(q=>q.type))].sort();
   return `<section class="course narrow"><a href="#course" class="back">${icon('back',17)} 확장 학습</a>
@@ -56,13 +61,19 @@ export function configure(pool,filters,count) {
   <p>${custom?'원하는 범위와 길이를 골라 보세요.':'최대 20문제씩 연습해요. 중간에 나가도 제출한 답안은 남아요.'}</p>
   <div class="box pad course-form">
     ${custom?`<label>분야<select id="course-domain">${option('','전체',domain)}${Object.entries(domains).map(([k,v])=>option(k,v,domain)).join('')}</select></label>`:''}
+    ${scoped?`<label>생활 주제<select id="course-topic">${option('','모든 주제',filters.topic)}${scopeOptions(topics,filters.topic)}</select></label>
+    <label>난이도<select id="course-band">${option('','모든 난이도',filters.band)}${scopeOptions(bands,filters.band)}</select></label>`:''}
     <label>문제 유형<select id="course-type">${option('','전체 유형',type)}${types.map(t=>option(t,domains[t[0]]+' · '+typeLabel(t),type)).join('')}</select></label>
     <label>문자 체계<select id="course-script">${[['','전체 표기'],['hiragana','히라가나'],['katakana','가타카나'],['mixed','혼합']].map(([k,v])=>option(k,v,script)).join('')}</select></label>
     ${custom?`<label>학습 범위<select id="course-level">${option('','모든 단계',level)}${levels.slice(0,5).map((v,i)=>option(String(i+5),'Lv.'+(i+5)+' '+v,level)).join('')}</select></label>
     <label>문제 수<select id="course-count">${[5,10,20,50].map(n=>option(n,n+'문제',filters.count)).join('')}</select></label>
-    ${domain===''?`<label class="sound-switch"><input type="checkbox" id="course-sound" ${filters.sound?'checked':''}> 듣기 포함</label>`:''}`:''}
-    <div class="course-note"><span role="status">${!count?'조건에 맞는 문제가 없어요. 유형이나 문자 체계를 전체로 바꿔 보세요.':
-      count<filters.count?'중복을 빼면 '+count+'문제로 연습할 수 있어요.':'한 회차에 같은 단어가 겹치지 않아요.'}</span>
+    ${domain===''?`<label class="sound-switch"><input type="checkbox" id="course-sound" ${restricted||type.startsWith('L')?'disabled':''} ${filters.sound?'checked':''}> 듣기 포함</label>`:''}`:''}
+    ${!scoped?'<p class="scope-info">문자·짧은 글·듣기는 주제와 난이도에 관계없이 연습해요.</p>':
+      !domain && restricted?'<p class="scope-info">이 범위는 단어·조사와 문법·회화만 포함해요. 듣기는 모든 주제에서 기초나 모든 난이도를 선택하면 추가할 수 있어요.</p>':''}
+    ${notice?`<p class="scope-info" role="alert">${esc(notice)}</p>`:''}
+    ${wider.length?`<div class="scope-widen">${wider.map(([key,text])=>`<button class="outline" data-widen="${key}">${text}</button>`).join('')}</div>`:''}
+    <div class="course-note"><span role="status">${!count?'조건에 맞는 문제가 없어요. 선택 범위를 넓혀 보세요.':
+      count<filters.count?'중복을 빼면 '+count+'문제로 연습할 수 있어요.':'한 회차에서 같은 단어나 대화를 반복하지 않아요.'}</span>
       <button class="primary" data-b="begin" ${count?'':'disabled'}>${count}문제 시작 ${icon('arrow',16)}</button></div>
   </div></section>`;
 }
@@ -106,13 +117,14 @@ export function wrongView(facts,filter='') {
   const rows=[...facts.targets.values()].filter(t=>t.errors).sort((a,b)=>b.errors-a.errors);
   const types=[...new Set(rows.map(t=>t.miss.type))].sort();
   const group=open=>rows.filter(t=>t.open===open && (!filter||filter===t.miss.type));
+  const available=group(true).filter(t=>!t.unavailable).length;
   const list=items=>items.length?`<div class="box list">${items.map(t=>`<details><summary>${esc(t.miss.text || t.miss.prompt)} · ${t.errors}회
-    <small>${esc(typeLabel(t.miss.type))} · 다음 복습 ${esc(t.next)}</small></summary>${log(t.miss)}</details>`).join('')}</div>`:'<p>해당 항목이 없어요.</p>';
+    <small>${esc(typeLabel(t.miss.type))} · ${t.unavailable?'이전 자료 · 복습 보류':'다음 복습 '+esc(t.next)}</small></summary>${log(t.miss)}</details>`).join('')}</div>`:'<p>해당 항목이 없어요.</p>';
   return `<section class="course narrow"><h1>오답 노트</h1>${tabs('wrong')}
     <p>같은 목표를 도움 없이 맞히면 해결로 옮겨요. 시간 도전·생존·오늘의 재도전은 기록에서 확인하세요.</p>
     ${rows.length?`<select aria-label="유형별 오답" id="course-wrong">${option('','전체 유형',filter)}${types.map(t=>option(t,(domains[t[0]]??'이전 자료')+' · '+typeLabel(t),filter)).join('')}</select>`:''}
     <div class="section-head sub"><h2>다시 풀기 · ${group(true).length}개</h2>
-      ${group(true).length?`<button class="primary" data-b="retry-wrong">최대 ${Math.min(group(true).length,10)}문제 복습</button>`:''}</div>
+      ${available?`<button class="primary" data-b="retry-wrong">최대 ${Math.min(available,10)}문제 복습</button>`:''}</div>
     ${list(group(true))}<h2>해결 · ${group(false).length}개</h2>${list(group(false))}
     ${rows.length?'<button class="plain" data-b="clear">확장 오답 비우기</button>':''}
     <a href="#course" class="back">확장 학습으로 ${icon('arrow')}</a></section>`;
@@ -149,7 +161,7 @@ export function questionView(run,q,number,score,order) {
     <div class="spread"><b>${number} / ${run.questions}</b><span>${domains[q.type[0]]} · ${typeLabel(q.type)}</span>
     ${timed?'<b id="seconds">60초</b>':game?`<span class="lives">목숨 ${3-number+1+score}개</span>`:
       run.mode==='exam'?'':`<span>정답 ${score}개</span>`}</div>
-    <div class="box paper course-question"><p>${esc(q.prompt)}</p>
+    <div class="box paper course-question"><p>${esc(q.prompt)}${q.context?' '+esc(q.context):''}</p>
       ${q.text?`<div class="stimulus ${q.text.length>8?'sentence':''}" ${latin?'lang="en"':jp(q.text)} ${q.picture?'aria-hidden="true"':''}>${esc(q.text)}</div>`:''}
       ${sound?audio:q.picture?alt:''}
       ${hint?`<button class="plain" data-b="hint">${icon('bookmark',16)} 힌트 보기</button>`:''}</div>
@@ -179,5 +191,5 @@ export function resultView(run,answers,best,items) {
       <button class="${next?'outline':'primary'}" data-b="again">${run.mode==='free'?'다음 묶음':'다시 풀기'}</button>
       ${missed.length?'<button class="outline" data-b="mistakes">틀린 목표 연습</button>':''}
       <a class="outline" href="#course">확장 학습으로</a></div>
-    <div class="course-detail">${(run.mode==='exam'?answers:missed).map(log).join('')}</div></section>`;
+    <div class="course-detail">${(['exam','timer'].includes(run.mode)?answers:missed).map(log).join('')}</div></section>`;
 }

@@ -62,7 +62,7 @@ export function home(snapshot, day, course) {
     <section class="review-link box" style="margin-top:12px">
       <a href="#course"><span class="tile" style="background:var(--sky);color:var(--cool)">${icon('language')}</span>
       <span><b>일본어 확장 학습 ${icon('next',16)}</b><small>${course?.today||course?.due?
-        '오늘 '+course.today+'문제 · 복습 '+course.due+'개':'단어부터 회화·듣기까지 · 자유 연습'}</small></span></a>
+        '오늘 '+course.today+'문제 · 복습 일정 '+course.due+'건':'단어부터 회화·듣기까지 · 자유 연습'}</small></span></a>
       <a href="#course" class="outline">과정 보기</a>
     </section>
     <div class="section-head sub"><h2>유형별 연습</h2><a href="#reference">${icon('book',17)} 가나표 보기 ${icon('next',16)}</a></div>

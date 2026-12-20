@@ -3,8 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { chromium, firefox, webkit } from 'playwright-core';
 import { preview } from 'vite';
-import { catalog } from '../web/src/course/catalog.js';
-import { listening } from '../web/src/course/listening.js';
+import { beginner } from '../web/src/course/paths.js';
 import { exportBackup } from '../web/src/import/files.js';
 
 const server=process.env.CHECK_URL?null:await preview({preview:{port:4196,strictPort:true}});
@@ -12,7 +11,7 @@ const url=process.env.CHECK_URL||server.resolvedUrls.local[0];
 const channel=process.env.CHROME_CHANNEL||'chrome';
 const engine={firefox,webkit}[channel]||chromium;
 const browser=await engine.launch(engine===chromium?{channel}:{});
-const dataset=Object.fromEntries([...catalog,...listening].map(q=>[q.id,q]));
+const dataset=Object.fromEntries(beginner.byId);
 const fixture=exportBackup({sessions:[{sessionId:1,runId:'prior',mode:'word:katakana:level4',title:'가타카나 Lv.4',
   script:'katakana',questions:20,correct:16,createdAt:'2026-01-01T11:00:00'}],attempts:[],legacyWrong:[],wrongClearedAttemptId:0});
 try {
@@ -40,6 +39,15 @@ try {
       const q=dataset[id];
       assert.ok(q,id);
       prior=id;
+      if (q.type.startsWith('D') && ['level','exam'].includes(mode)) {
+        const source=await p.locator('body').innerHTML();
+        const accessible=await p.locator('body').ariaSnapshot();
+        for (const line of q.explain.split('\n').slice(0,2)){
+          const translation=line.split('」 ').at(-1);
+          assert.ok(!source.includes(line) && !accessible.includes(line),q.id);
+          assert.ok(!(await p.locator('#status').textContent()).includes(translation),q.id);
+        }
+      }
       const wrong=mode==='survival';
       const overflow=await p.evaluate(async ({q,wrong})=>{
         const $=s=>document.querySelector(s);

@@ -90,3 +90,18 @@
   .subject svg { display:block }
   .course .level { flex-wrap:wrap }
 }
+
+.scope-info,.scope-widen { grid-column:1/-1; margin:0 }
+.scope-info { font-size:.92rem; color:var(--muted) }
+.scope-info[role=alert] { color:var(--danger) }
+.scope-widen { display:flex; gap:8px; flex-wrap:wrap }
+.course-mark p { white-space:pre-line; line-height:1.8 }
+.course .choices button span,.course-mark p,.course .stimulus { overflow-wrap:anywhere }
+.course [lang=ja],.course-mark p { word-break:normal; line-break:strict }
+[data-question^=D] .stimulus { font-size:clamp(18px,var(--size),36px); text-align:start; line-height:1.65 }
+.course .spread h1 { min-width:0; font-size:clamp(1.05rem,2.6vw,1.45rem) }
+.course .spread [data-b=exit] { flex-shrink:0 }
+@media(max-width:600px) {
+  [data-question^=D] .choices,[data-question^=G] .choices { grid-template-columns:1fr }
+  [data-question^=D] .choices button span[lang=ja] { font-size:clamp(18px,var(--size),30px) }
+}
