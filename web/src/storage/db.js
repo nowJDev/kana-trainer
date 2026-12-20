@@ -1,9 +1,11 @@
 // 학습 기록의 조회와 변경을 IndexedDB 트랜잭션으로 처리한다.
 import content from '../data/content.json' with { type: 'json' };
 import { validateAttempt, validateSession, validateSnapshot } from './records.js';
+import { courseMethods, courseStores, createCourse, replaceCourse } from './course-db.js';
+import { validateCourse } from './course-records.js';
 
 const collections = ['attempts', 'sessions', 'legacyWrong'];
-const storeNames = [...collections, 'meta', 'archive'];
+const storeNames = [...collections, 'meta', 'archive', ...courseStores];
 const batchSize = 500;
 
 // 복원한 묶음에서도 기존 고유 인덱스와 같은 기준으로 중복을 검사한다.
@@ -44,7 +46,7 @@ export async function openStore() {
   return new Promise((resolve, reject) => {
     let request;
     try {
-      request = indexedDB.open('kana-trainer', 2);
+      request = indexedDB.open('kana-trainer', 3);
     } catch {
       reject(new Error('브라우저에서 학습 기록 저장을 허용하고 다시 시도하세요.'));
       return;
@@ -53,8 +55,11 @@ export async function openStore() {
     request.onupgradeneeded = event => {
       const db = request.result;
       if (event.oldVersion === 0) createDatabase(db);
-      const archive = db.createObjectStore('archive', { keyPath: ['name', 'first'] });
-      archive.createIndex('lookup', 'keys', { multiEntry: true, unique: true });
+      if (event.oldVersion < 2) {
+        const archive = db.createObjectStore('archive', { keyPath: ['name', 'first'] });
+        archive.createIndex('lookup', 'keys', { multiEntry: true, unique: true });
+      }
+      createCourse(db);
     };
     request.onblocked = () => {
       blocked = true;
@@ -66,6 +71,11 @@ export async function openStore() {
     request.onsuccess = () => {
       const db = request.result;
       if (blocked) return db.close();
+      if (storeNames.some(name => !db.objectStoreNames.contains(name))) {
+        db.close();
+        reject(new Error('지원하지 않는 기록 버전입니다. 기존 기록을 보존했습니다.'));
+        return;
+      }
       db.onversionchange = () => db.close();
       resolve(storeFor(db));
     };
@@ -116,14 +126,17 @@ function storeFor(db) {
   function change(expected, apply) {
     return transact(db, 'readwrite', async (stores, state) => {
       checkVersion(state, expected);
-      if (await apply(stores, state) === false) return;
+      const result = await apply(stores, state);
+      if (result === false || result?.unchanged) return result?.value;
       state.revision++;
       stores.meta.put(state, 'state');
+      return result?.value;
     });
   }
 
   return {
     close: () => db.close(),
+    ...courseMethods(read, action => transact(db, 'readonly', action), change),
     snapshot: () => transact(db, 'readonly', async (stores, state) => {
       const [attempts, sessions, legacyWrong, batches] = await Promise.all(
         [...collections, 'archive'].map(name => read(stores[name].getAll())));
@@ -175,16 +188,27 @@ function storeFor(db) {
       archive.delete(IDBKeyRange.bound(['legacyWrong', 0], ['legacyWrong', Number.MAX_SAFE_INTEGER]));
     }),
 
-    restore: (parsed, generation, revision) => change({ generation, revision }, async (stores, state) => {
-      const { snapshot, fingerprint, kind, partial } = parsed;
+    restore: (parsed, generation, revision, { confirmEmpty = false } = {}) => change({ generation, revision }, async (stores, state) => {
+      const { snapshot, fingerprint, kind, partial, course } = parsed;
       validateSnapshot(snapshot);
+      if (course !== undefined) validateCourse(course);
       if (kind !== 'backup' && fingerprint === state.fingerprint) {
         throw new Error('이미 가져온 파일입니다.');
       }
       const counts = await Promise.all(collections.map(name => read(stores[name].count())));
-      if (counts.some(Boolean)) {
-        if (partial) throw new Error('기존 기록을 교체하려면 구형 JSON 두 파일을 함께 선택하세요.');
-        if (!collections.some(name => snapshot[name].length)) throw new Error('빈 기록으로 교체할 수 없습니다.');
+      const hasBasic = counts.some(Boolean);
+      const emptyBasic = !collections.some(name => snapshot[name].length);
+      if (hasBasic && partial) throw new Error('기존 기록을 교체하려면 구형 JSON 두 파일을 함께 선택하세요.');
+      if (course) {
+        const hasCourse = await read(stores.courseRuns.count()) > 0;
+        const emptyCourse = !course.runs.length;
+        if ((hasBasic || hasCourse) && emptyBasic && emptyCourse) throw new Error('빈 기록으로 교체할 수 없습니다.');
+        if ((hasBasic && emptyBasic || hasCourse && emptyCourse) && confirmEmpty !== true) {
+          throw new Error('빈 영역으로 기존 기록을 지우려면 별도 확인이 필요합니다.');
+        }
+        replaceCourse(stores, state, course, batchSize);
+      } else if (hasBasic && emptyBasic) {
+        throw new Error('빈 기록으로 교체할 수 없습니다.');
       }
       stores.archive.clear();
       for (const name of collections) replaceRows(stores[name], stores.archive, snapshot[name]);
