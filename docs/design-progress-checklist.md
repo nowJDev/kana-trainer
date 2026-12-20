@@ -43,5 +43,5 @@
 
 ## 웹 전용 저장소 정리.
 
-- [x] Windows 앱·빌드·전용 테스트의 [v0.4.0 보관본](https://github.com/nowJDev/kana-trainer/tree/v0.4.0)과 대조하고 [기존 검토 기록](https://github.com/nowJDev/kana-trainer/blob/8a055373241085db16f6f588e2519608ef25b721/docs/design-progress-checklist.md)을 연결했다.
+- [x] Windows 앱·빌드·전용 테스트를 [당시 소스](https://github.com/nowJDev/kana-trainer/tree/1544ac08e0b841e747868ffb9b4169899386775d)와 대조하고 [기존 검토 기록](https://github.com/nowJDev/kana-trainer/blob/8a055373241085db16f6f588e2519608ef25b721/docs/design-progress-checklist.md)을 연결했다.
 - [x] 웹 테스트 145건, Chrome에서 합성 SQLite 복사본을 통한 기록 복원·레벨 해금과 생활 학습·단원 검사를 통과했다. 정리 전후 운영 빌드 147개 파일의 경로와 내용이 일치했다.

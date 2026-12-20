@@ -36,8 +36,6 @@ Windows v0.4.0의 학습 동작을 기준으로 브라우저에서 동작하는 
 
 [Pages 워크플로](../.github/workflows/pages.yml)는 main에서 Node 24로 빌드한다. 배포 실패 시 기존 정상 배포를 유지하고 이전 정상 커밋으로 복구하는 변경을 검토한다. 버전이 높은 DB를 발견하면 쓰기를 중지하며 사이트 데이터 삭제를 복구 수단으로 사용하지 않는다.
 
-## Windows 버전과의 호환성.
-
-Windows 앱과 전용 배포 작업은 [v0.4.0 태그](https://github.com/nowJDev/kana-trainer/tree/v0.4.0)에 보관한다. [기존 구현 및 검증 기록](https://github.com/nowJDev/kana-trainer/blob/8a055373241085db16f6f588e2519608ef25b721/docs/current-state.md)에서 당시의 환경과 재현 명령을 확인할 수 있다.
+## 이전 기록 가져오기.
 
 웹의 [기록 가져오기](../README.md#기록-옮기기)는 브라우저에서 SQLite와 구형 JSON을 읽는다. 이전 앱이나 별도 서버를 설치할 필요가 없다. `일본어.md`는 참고 자료의 원문이며 `web/src/data/content.json`의 출처 이름은 원본 자료를 가리킨다.
