@@ -31,14 +31,18 @@ function candidates(query, target, contextItemId) {
     (contextItemId ? item.item_id === contextItemId : item.text === target || (target && item.romaji === target)));
 }
 
-function clarify(query, items, target) {
+function clarify(query, items, index) {
   const lines = ['여러 항목이 있습니다. 원하는 항목을 골라 주세요.'];
   const suggestions = items.map(item => {
     const name = kindLabels[item.kind] + ' ' + item.text;
     lines.push(name + ' (' + item.romaji + ')');
     if (query.intent === 'COMPARISON') {
-      const pair = query.targets.map(t => '「' + (t === target ? item.text : t) + '」');
-      return kindLabels[item.kind] + ' ' + pair.join('와 ') + ' 비교';
+      const pair = query.targets.map((t, i) => {
+        const kind = query.targetKinds[i];
+        const other = kind ? kindLabels[kind] + ' ' + t : t;
+        return '「' + (i === index ? name : other) + '」';
+      });
+      return [scriptLabels[query.script], query.level && query.level + '레벨', pair.join('와 '), '비교'].filter(Boolean).join(' ');
     }
     const count = query.countSpecified ? (query.limit ? ' ' + query.limit + '개' : ' 전부') : '';
     return name + ' ' + labels[query.intent] + count;
@@ -73,10 +77,11 @@ function lookup(query, contextItemId) {
     return response(query, 'AMBIGUOUS', prompt, {}, [], examples.slice(0, 5));
   }
   const selected = [];
-  for (const target of contextOnly ? [null] : targets) {
-    const items = candidates(query, target, contextOnly ? contextItemId : null);
+  for (const [index, target] of (contextOnly ? [null] : targets).entries()) {
+    const filter = comparison ? { ...query, kind: query.targetKinds[index] } : query;
+    const items = candidates(filter, target, contextOnly ? contextItemId : null);
     if (!items.length) return response(query, 'NOT_FOUND', (target || '현재 항목') + '에 맞는 등록 자료가 없습니다.');
-    if (items.length > 1) return clarify(query, items, target);
+    if (items.length > 1) return clarify(query, items, index);
     selected.push(items[0]);
   }
   const sources = itemSources(selected);

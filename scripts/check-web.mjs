@@ -77,6 +77,10 @@ try {
   await page.locator('#question').fill('ねこ 뜻 알려줘');
   await page.locator('#question').press('Enter');
   await text('고양이');
+  await page.locator('#question').fill('は와 わ 차이');
+  await page.locator('#question').press('Enter');
+  await click('article button[data-ask*="조사"]');
+  await text('모두 wa');
   await go('settings');
   const [download] = await Promise.all([page.waitForEvent('download'), click('#backup')]);
   const backup = await download.path();
@@ -105,7 +109,22 @@ try {
   await page.setViewportSize({ width: 360, height: 800 });
   await start('katakana');
   await page.locator('#romaji').fill('a');
-  await page.locator('#romaji').dispatchEvent('keydown',{key:'Enter',isComposing:true});
+  const attempts = () => page.evaluate(() => new Promise((resolve, reject) => {
+    const open = indexedDB.open('kana-trainer');
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const count = db.transaction('attempts').objectStore('attempts').count();
+      count.onsuccess = () => resolve(count.result);
+      count.onerror = () => reject(count.error);
+      db.close();
+    };
+  }));
+  const beforeIme = await attempts();
+  const cancelled = await page.locator('#romaji').evaluate(input =>
+    !input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true })));
+  assert.equal(cancelled, true);
+  assert.equal(await attempts(), beforeIme);
   assert.equal(await page.locator('#position').textContent(), '1 / 20');
   await click('#exit');
   await click('#leave');

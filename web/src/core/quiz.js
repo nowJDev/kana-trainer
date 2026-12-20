@@ -129,7 +129,8 @@ export function prepare(kind, script, level, snapshot, rng = Math.random) {
   }
 
   const matching = kind === 'matching';
-  if (kind === 'choice') run.script = 'hiragana';
+  // Windows의 매칭 회차는 출제 문자, 각 답안은 정답 문자 기준으로 집계한다.
+  if (matching || kind === 'choice') run.script = 'hiragana';
   if (kind !== 'romaji' && !matching && kind !== 'choice') throw new RangeError('지원하지 않는 연습입니다.');
   if (!matching && !Object.hasOwn(labels, run.script)) throw new RangeError('문자 체계를 선택하세요.');
   const { sessions } = snapshot;

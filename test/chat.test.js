@@ -37,6 +37,16 @@ test('같은 표기와 동음 로마자의 모든 후보를 보여주고 제안�
   assert.match(ask(second.suggestions[1], null).answer, /왼쪽 열림/);
 });
 
+test('비교에서 고른 종류는 해당 항목에만 적용한다', () => {
+  for (const message of ['は와 わ 차이', 'わ와 は 비교']) {
+    const options = ask(message, null).suggestions;
+    const result = ask(options.find(s => s.includes('조사')), null);
+    assert.equal(result.code, 'OK', message);
+    assert.match(result.answer, /wa/);
+    assert.deepEqual(result.data.items.map(i => i.item_id).sort(), ['kana:hiragana:わ', 'particle::は']);
+  }
+});
+
 test('저장소를 열 수 없어도 표기, 로마자, 인용문, 복합 조사를 내장 자료로 조회한다', () => {
   for (const [message, intent, expected] of [
     ['し는 어떻게 읽어?', 'READING', 'shi'],
@@ -102,7 +112,7 @@ test('지원하지 않는 조건은 무시하거나 부분 적용하지 않는�
   for (const message of [
     '2026-02-30부터 2026-03-01까지 오답', '2026-10-09부터 2026-10-01까지 오답', '2026-10-01 오답',
     '2026/10/01부터 2026/10/08까지 오답', '2026년 10월 정답률', '지난 3일 오답',
-    '어제 정답률', '지난달 오답', '오늘 이번 주 통계', '오답 -2개', '오답 0개', '오답 1.5개', '오답 101개',
+    '그제 오답', '저번달 통계', '그저께 오답', '지지난 주 오답', '어제 정답률', '지난달 오답', '오늘 이번 주 통계', '오답 -2개', '오답 0개', '오답 1.5개', '오답 101개',
     '히라가나 5레벨 정답률', '히라가나 레벨 2.3 정답률', '가타카나 1.5단계 정답률', '히라가나 레벨 2 오답',
     '오늘 조사 に 예문 1개', 'がっこう 뜻 10개', '오늘 학습 기록 1개', '오늘 정답률 10개', '히라가나 해금 1개',
     '도움말 1개', '오늘 히라가나 해금', '히라가나 레벨 2 해금', '히라가나 문자 해금', 'し 오답 보여줘',
@@ -125,7 +135,7 @@ test('월요일과 자정 기준으로 로컬 날짜를 조회하고 날짜 없�
   };
   const before = structuredClone(saved);
   for (const [period, count] of [
-    ['오늘', 2], ['이번 주', 4], ['지난주', 2], ['이번 달', 6], ['2026-10-04부터 2026-10-05까지', 2],
+    ['오늘', 2], ['이번 주', 4], ['지난주', 2], ['저번 주', 2], ['이번 달', 6], ['2026-10-04부터 2026-10-05까지', 2],
   ]) {
     const result = ask(period + ' 히라가나 오답 5개', saved, clock);
     assert.equal(result.intent, 'WRONG_ANSWERS');

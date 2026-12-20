@@ -85,6 +85,7 @@ test('학습 자료는 두 문자 체계의 누적 단계와 예문 분류를 �
 
 test('매칭은 낮은 쪽 해금 단계, 문자 선택은 히라가나 해금 단계를 적용하고 둘 다 3단계까지 허용한다', () => {
   const partial = { sessions: [cleared] };
+  assert.equal(prepare('matching', '', 1, partial).script, hira);
   assert.throws(() => prepare('matching', '', 2, partial), RangeError);
   assert.throws(() => prepare('romaji', kata, 2, partial), RangeError);
   assert.equal(prepare('choice', '', 2, partial).mode, 'choice:hiragana:level2');

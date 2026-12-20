@@ -52,10 +52,10 @@ function shift(date, days) {
 }
 
 function period(text, today) {
-  if (/어제|내일|지난\s*(?:달|월)|올해|작년|최근|이번\s*년|다음\s*(?:주|달)|\d\s*(?:년|월|일|주)|\d{4}[./]\d/.test(text)) {
+  if (/어제|그제|그저께|내일|모레|지지난|(?:지난|저번)\s*(?:달|월)|올해|작년|최근|이번\s*년|다음\s*(?:주|달)|\d\s*(?:년|월|일|주)|\d{4}[./]\d/.test(text)) {
     return { error: '오늘, 이번 주, 지난주, 이번 달 또는 날짜 범위를 지정해 주세요.' };
   }
-  const periods = [/오늘/, /이번\s*주/, /지난\s*주/, /이번\s*(?:달|월)/].map(p => p.test(text));
+  const periods = [/오늘/, /이번\s*주/, /(?:지난|저번)\s*주/, /이번\s*(?:달|월)/].map(p => p.test(text));
   const dates = text.match(/\d{4}-\d{1,2}-\d{1,2}/g) ?? [];
   if (dates.length) {
     const [start, last] = dates;
@@ -110,7 +110,10 @@ export function parse(message, today) {
   }
   const scripts = Object.keys(scriptLabels).filter(s => text.includes(s) || text.includes(scriptLabels[s]));
   if (scripts.length > 1) return { code: 'AMBIGUOUS', error: '히라가나와 가타카나 중 하나를 지정해 주세요.' };
-  const kinds = Object.keys(kindLabels).filter(k => text.includes(kindLabels[k]));
+  // 비교의 후보 버튼은 항목마다 종류를 따로 표시한다. 예: 「조사 は」와 「わ」.
+  const comparison = rules.COMPARISON.test(text);
+  const scope = comparison ? text.replace(/「(?:문자|단어|조사|문형) /g, '「') : text;
+  const kinds = Object.keys(kindLabels).filter(k => scope.includes(kindLabels[k]));
   if (kinds.length > 1) return { code: 'AMBIGUOUS', error: '문자, 단어, 조사, 문형 중 한 가지 종류를 지정해 주세요.' };
 
   const intents = Object.keys(rules).filter(key => rules[key].test(text));
@@ -125,8 +128,13 @@ export function parse(message, today) {
   const filters = conditions(text, today);
   if (filters.error) return { code: 'INVALID_CONDITION', error: filters.error };
   const targets = findTargets(text);
+  const targetKinds = comparison ? targets.map((target, i) => {
+    const kind = Object.keys(kindLabels).find(k => target.startsWith(kindLabels[k] + ' '));
+    if (kind) targets[i] = target.slice(kindLabels[kind].length + 1);
+    return kind ?? kinds[0];
+  }) : [];
   const usesContext = /이거|이것|현재\s*(?:문자|단어|문제)/.test(text);
-  const query = { ...filters, targets, script: scripts[0], kind: kinds[0], questionKind, usesContext };
+  const query = { ...filters, targets, targetKinds, script: scripts[0], kind: kinds[0], questionKind, usesContext };
   if (intents.length) return { ...query, intent: intents[0] };
   if ((targets.length && text.replace(/\?+$/, '').trim() === targets.join('')) || /^(이거|이것)$/.test(text)) {
     return { ...query, code: 'AMBIGUOUS', error: '이 항목의 읽기, 뜻, 설명, 예문 중 무엇을 조회할까요?' };
