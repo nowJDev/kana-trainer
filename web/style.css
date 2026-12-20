@@ -1,0 +1,19 @@
+/* 개발 환경 확인 화면을 작은 화면에서도 읽기 쉽게 표시한다. */
+body {
+  margin: 0;
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  background: #f9f6ef;
+  color: #1e3436;
+  font-family: system-ui, sans-serif;
+  text-align: center;
+  word-break: keep-all;
+}
+main { padding: 1.25rem; }
+div { font: bold clamp(4rem, 16vw, 6rem)/1.25 serif; }
+span { color: #ba402b; }
+h1 { margin: .4rem 0 1.5rem; font-size: 2rem; letter-spacing: -.04em; }
+p { line-height: 1.7; }
+p:last-child { color: #506365; font-size: .9rem; }
+code { font-size: .92rem; }

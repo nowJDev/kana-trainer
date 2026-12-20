@@ -7,7 +7,22 @@
 - 지원 환경: Windows와 Python 실행 환경.
 - 기본 데이터: 저장소의 `일본어.md`와 앱 내장 가나·단어 데이터.
 
-## 빠른 실행
+## 웹 개발 환경
+
+웹 전환은 [상세 설계](docs/superpowers/specs/2026-12-20-web-transition-design.md) 검토 단계입니다. 현재 웹 화면은 개발 환경 확인용입니다. 학습하려면 아래 Windows 버전을 실행하세요.
+
+Node.js 24와 npm을 권장합니다. Windows에서는 `start.bat`을 실행하면 의존성이 없는 경우 설치 후 [로컬 웹 화면](http://127.0.0.1:5174/kana-trainer/)을 엽니다. 포트 5174가 사용 중이면 시작하지 않습니다. 개발 서버는 실행 창에서 Ctrl+C로 종료합니다.
+
+```powershell
+npm ci
+npm test
+npm run build
+npm run preview
+```
+
+개발 서버는 `npm run dev`로도 실행합니다. 미리보기는 터미널에 표시된 주소를 사용합니다. 웹 산출물은 `web/dist/`에 생성하고 Windows EXE는 기존 `dist/`에 보존합니다. 웹 자동 배포는 아직 연결하지 않았습니다.
+
+## Windows 빠른 실행
 
 Windows에서는 배치 파일로 GUI를 바로 실행할 수 있습니다.
 

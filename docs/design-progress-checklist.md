@@ -1,4 +1,13 @@
-# 학습 질의응답 진행 체크리스트.
+# 설계 진행 체크리스트.
+
+## 웹 전환 환경과 상세 설계.
+
+- [x] 기존 Windows 앱과 분리한 Vite 환경, Pages 경로 빌드와 개발·미리보기 화면 검증.
+- [x] 메뉴·진도·이전·질문·출시 기준을 담은 [웹 상세 설계 검토안](superpowers/specs/2026-12-20-web-transition-design.md) 작성과 구현 관점 검토.
+
+[환경 검토 기록](reviews/2026-12-20-web-environment.md)을 참고한다. 설계 승인과 구현 계획, 웹 기능 이식, 기기별 기능 검증과 배포는 후속 범위다.
+
+## Windows v0.4.0 학습 질의응답.
 
 설계는 [승인 설계](superpowers/specs/2026-10-08-learning-chat.md), 태스크는 [구현 계획](superpowers/plans/2026-10-08-learning-chat.md)을 기준으로 한다.
 

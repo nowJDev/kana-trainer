@@ -19,3 +19,8 @@ dist/
 
 .kana-trainer/
 wrong-answers.json
+
+# 웹 개발 의존성과 로컬 학습 DB를 제외한다.
+node_modules/
+*.db
+*.db-*
