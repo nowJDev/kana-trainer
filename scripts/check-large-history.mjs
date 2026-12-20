@@ -34,6 +34,7 @@ async function check(page, url, count) {
   await page.click('#confirm-restore');
   await page.locator('.metrics').waitFor({timeout:30000});
   const restoreMs = Math.round(performance.now()-start);
+  assert.ok(restoreMs <= 30000, '확인 클릭부터 기록 표시까지 30초를 초과했습니다.');
   await page.reload();
   assert.equal(await page.locator('.metrics strong').first().textContent(), count/20+'회');
   await page.click('header [href="#home"]');

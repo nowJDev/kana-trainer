@@ -245,7 +245,14 @@ async function handle(button) {
         ? '백업 파일을 저장했는지 확인하세요. 현재 학습 기록은 모두 교체됩니다.' : '미리보기의 학습 기록을 이 브라우저에 저장합니다.',
       'confirm-restore','가져오기',async()=>{
         const {parsed,current} = preview;
-        await store.restore(parsed,current.generation,current.revision);
+        const target = $('#import-preview');
+        target.inert = true;
+        const note = document.createElement('p');
+        note.setAttribute('role','status');
+        note.textContent = '기록을 저장하고 있어요. 완료될 때까지 이 탭을 열어 두세요.';
+        target.before(note);
+        try { await store.restore(parsed,current.generation,current.revision); }
+        finally { target.inert = false; note.remove(); }
         await openSection('history');
         setStatus('기록을 가져왔습니다.');
       });

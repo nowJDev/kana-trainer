@@ -1,7 +1,7 @@
 // 브라우저의 학습 기록 저장과 파일 복원의 원자성을 검증한다.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
+import { IDBFactory, IDBKeyRange, IDBObjectStore } from 'fake-indexeddb';
 import initSqlJs from 'sql.js';
 import { openStore } from '../web/src/storage/db.js';
 import { parseFiles, exportBackup } from '../web/src/import/files.js';
@@ -26,7 +26,7 @@ const wrong = json({
   'しらない': { romaji: '기타', count: 1, last_answer: 'x' },
 });
 
-test.beforeEach(() => { globalThis.indexedDB = new IDBFactory(); });
+test.beforeEach(() => { globalThis.indexedDB = new IDBFactory(); globalThis.IDBKeyRange = IDBKeyRange; });
 
 test('두 탭의 중복 제출은 한 번만 반영되고 중단 후에도 답안만 남는다', async () => {
   const store = await openStore();
@@ -241,9 +241,102 @@ test('파일이 사라지거나 권한이 없으면 한국어로 안내한다', 
   await assert.rejects(parseFiles([denied]), /파일/);
 });
 
+test('기존 1판 저장소를 열면 답안과 변경 번호를 그대로 유지한다', async () => {
+  await new Promise((resolve, reject) => {
+    const req = indexedDB.open('kana-trainer', 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      const answers = db.createObjectStore('attempts', { keyPath: 'attemptId', autoIncrement: true });
+      answers.createIndex('submissionId', 'submissionId', {unique:true});
+      answers.createIndex('question', ['runId','number'], {unique:true});
+      answers.add(attempt);
+      db.createObjectStore('sessions', {keyPath:'sessionId',autoIncrement:true}).createIndex('runId','runId',{unique:true});
+      db.createObjectStore('legacyWrong', {keyPath:'legacyId'});
+      db.createObjectStore('meta').add({revision:7,generation:0,wrongClearedAttemptId:0},'state');
+    };
+    req.onsuccess = () => { req.result.close(); resolve(); };
+    req.onerror = () => reject(req.error);
+  });
+  const store = await openStore();
+  const saved = await store.snapshot();
+  assert.equal(saved.revision,7);
+  assert.deepEqual(saved.attempts,[{...attempt,attemptId:1}]);
+  await store.submit(attempt,null,0);
+  assert.deepEqual(await store.snapshot(),saved);
+  store.close();
+});
+
+function manyRows() {
+  const sessions = [], attempts = [], legacyWrong = [];
+  for (let i=1; i<=503; i++) {
+    const runId = 'test:'+i;
+    sessions.push({...session,sessionId:2*i,runId});
+    attempts.push({...attempt,attemptId:3*i,runId,submissionId:runId+':1'});
+    legacyWrong.push({legacyId:i,itemId:null,symbol:'し',expected:'shi',script:'hiragana',
+      questionKind:'reading',count:i,lastAnswer:'x'});
+  }
+  return {sessions,attempts,legacyWrong,wrongClearedAttemptId:6};
+}
+
+test('대량 복원 요청을 묶고 재시작·재제출·오답 초기화·재복원에서 순번을 보존한다', async t => {
+  const rows = manyRows();
+  const parsed = await parseFiles([json(JSON.parse(exportBackup(rows)))]);
+  parsed.snapshot.attempts.reverse();
+  const store = await openStore();
+  const add = t.mock.method(IDBObjectStore.prototype,'add');
+  await store.restore(parsed,0,0);
+  assert.ok(add.mock.callCount()<=12,'복원 중 개별 행 쓰기 요청이 너무 많습니다.');
+  store.close();
+  const other = await openStore();
+  const saved = await other.snapshot();
+  assert.deepEqual(saved,{...rows,generation:1,revision:1});
+  const first = {...attempt,runId:'test:1',submissionId:'test:1:1'};
+  await other.submit(first,{...session,runId:first.runId},1);
+  await assert.rejects(other.submit({...first,answer:'wrong'},null,1));
+  await assert.rejects(other.submit({...first,submissionId:'other',number:2},null,1));
+  assert.deepEqual(await other.snapshot(),saved);
+  await other.clearWrong(1,1);
+  await other.submit(attempt,session,1);
+  const after = await other.snapshot();
+  assert.equal(after.attempts.at(-1).attemptId,1510);
+  assert.equal(after.sessions.at(-1).sessionId,1007);
+  assert.equal(after.wrongClearedAttemptId,1509);
+  assert.deepEqual(after.legacyWrong,[]);
+  await other.restore(parsed,1,3);
+  assert.deepEqual(await other.snapshot(),{...saved,generation:2,revision:4});
+  other.close();
+});
+
+test('묶음으로 저장한 미완료 답안도 같은 회차·문항 번호로 두 번 쓸 수 없다', async () => {
+  const rows = manyRows();
+  rows.sessions = [];
+  const store = await openStore();
+  await store.restore({kind:'backup',snapshot:rows},0,0);
+  await assert.rejects(store.submit({...attempt,runId:'test:1'},null,1));
+  assert.equal((await store.snapshot()).revision,1);
+  store.close();
+});
+
+test('묶음 교체 중 취소되면 이전 묶음과 새 답안까지 함께 보존한다', async t => {
+  const store = await openStore();
+  const parsed = {kind:'backup',snapshot:manyRows()};
+  await store.restore(parsed,0,0);
+  await store.submit(attempt,session,1);
+  const before = await store.snapshot();
+  const add = IDBObjectStore.prototype.add;
+  t.mock.method(IDBObjectStore.prototype,'add',function (...args) {
+    const request = add.apply(this,args);
+    if (this.name==='archive') this.transaction.abort();
+    return request;
+  });
+  await assert.rejects(store.restore(parsed,1,2));
+  assert.deepEqual(await store.snapshot(),before);
+  store.close();
+});
+
 test('높은 버전의 기록이 이미 있으면 새 저장소를 만들지 않는다', async () => {
   await new Promise((resolve, reject) => {
-    const request = indexedDB.open('kana-trainer', 2);
+    const request = indexedDB.open('kana-trainer', 3);
     request.onsuccess = () => { request.result.close(); resolve(); };
     request.onerror = () => reject(request.error);
   });

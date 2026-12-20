@@ -9,7 +9,10 @@
 
 ## 2. 복원
 
-- [ ] `test/storage.test.js`에서 v1 업그레이드, 요청 수, 순서와 오답 경계, 중복과 취소를 검사한다. 기존 WebKit에서 4천 건 복원 제한 시간 초과를 확인한다.
-- [ ] `web/src/storage/db.js`의 복원은 묶음으로 기록하고 제출은 기존 행 단위를 유지한다. `web/src/main.js`에 복원 중 상태를 표시한다.
-- [ ] `npm test`, Python 회귀, 전체 빌드, 네 엔진에서 `scripts/check-web.mjs`와 `scripts/check-large-history.mjs`를 수행한다. 변경 검토와 문서 정리 후 커밋한다.
-- [ ] main 반영 및 푸시 후 Pages의 동일 해시와 첫 클릭, 복원 결과, 학습 흐름을 다시 검사한다.
+- [x] `test/storage.test.js`에서 v1 업그레이드, 요청 수, 순서와 오답 경계, 중복과 취소를 검사한다. 기존 WebKit에서 4천 건 복원 제한 시간 초과를 확인한다.
+- [x] `web/src/storage/db.js`의 복원은 묶음으로 기록하고 제출은 기존 행 단위를 유지한다. `web/src/main.js`에 복원 중 상태를 표시한다.
+- [x] `npm test`, Python 회귀, 전체 빌드, 네 엔진에서 `scripts/check-web.mjs`와 `scripts/check-large-history.mjs`를 수행한다. 변경 검토와 문서 정리 후 커밋한다.
+
+## 배포 후 확인
+
+main 반영 및 푸시 후 Pages의 동일 해시와 첫 클릭, 복원 결과, 학습 흐름을 다시 검사한다.

@@ -3,6 +3,29 @@ import content from '../data/content.json' with { type: 'json' };
 import { validateAttempt, validateSession, validateSnapshot } from './records.js';
 
 const collections = ['attempts', 'sessions', 'legacyWrong'];
+const storeNames = [...collections, 'meta', 'archive'];
+const batchSize = 500;
+
+// 복원한 묶음에서도 기존 고유 인덱스와 같은 기준으로 중복을 검사한다.
+const submissionKey = row => 'a:' + row.submissionId;
+const questionKey = row => JSON.stringify([row.runId, row.number]);
+const sessionKey = row => 's:' + row.runId;
+
+function replaceRows(store, archive, source) {
+  store.clear();
+  if (!source.length) return;
+  const id = store.keyPath;
+  const sorted = [...source].sort((a, b) => a[id] - b[id]);
+  // 가장 큰 키 한 건은 원래 저장소에 남겨 자동 증가, 개수 유무, 오답 경계 조회를 유지한다.
+  store.add(sorted.pop());
+  for (let i = 0; i < sorted.length; i += batchSize) {
+    const rows = sorted.slice(i, i + batchSize);
+    let keys = [];
+    if (store.name === 'attempts') keys = rows.flatMap(row => [submissionKey(row), questionKey(row)]);
+    if (store.name === 'sessions') keys = rows.map(sessionKey);
+    archive.add({ name: store.name, first: rows[0][id], rows, keys });
+  }
+}
 
 function createDatabase(db) {
   const attempts = db.createObjectStore('attempts', { keyPath: 'attemptId', autoIncrement: true });
@@ -21,13 +44,18 @@ export async function openStore() {
   return new Promise((resolve, reject) => {
     let request;
     try {
-      request = indexedDB.open('kana-trainer', 1);
+      request = indexedDB.open('kana-trainer', 2);
     } catch {
       reject(new Error('브라우저에서 학습 기록 저장을 허용하고 다시 시도하세요.'));
       return;
     }
     let blocked = false;
-    request.onupgradeneeded = () => createDatabase(request.result);
+    request.onupgradeneeded = event => {
+      const db = request.result;
+      if (event.oldVersion === 0) createDatabase(db);
+      const archive = db.createObjectStore('archive', { keyPath: ['name', 'first'] });
+      archive.createIndex('lookup', 'keys', { multiEntry: true, unique: true });
+    };
     request.onblocked = () => {
       blocked = true;
       reject(new Error('다른 탭을 닫고 학습 기록을 다시 열어 주세요.'));
@@ -56,12 +84,12 @@ function transact(db, mode, action) {
   return new Promise((resolve, reject) => {
     let tx;
     try {
-      tx = db.transaction([...collections, 'meta'], mode);
+      tx = db.transaction(storeNames, mode);
     } catch {
       reject(new Error('학습 기록 연결이 끊겼습니다. 페이지를 새로고침하세요.'));
       return;
     }
-    const stores = Object.fromEntries([...collections, 'meta'].map(name => [name, tx.objectStore(name)]));
+    const stores = Object.fromEntries(storeNames.map(name => [name, tx.objectStore(name)]));
     let value, failure;
     tx.oncomplete = () => resolve(value);
     tx.onabort = () => reject(failure ?? new Error(tx.error?.name === 'QuotaExceededError'
@@ -97,9 +125,15 @@ function storeFor(db) {
   return {
     close: () => db.close(),
     snapshot: () => transact(db, 'readonly', async (stores, state) => {
-      const [attempts, sessions, legacyWrong] = await Promise.all(collections.map(name => read(stores[name].getAll())));
+      const [attempts, sessions, legacyWrong, batches] = await Promise.all(
+        [...collections, 'archive'].map(name => read(stores[name].getAll())));
+      const rows = { attempts, sessions, legacyWrong };
+      for (const name of collections) {
+        const prefix = batches.filter(batch => batch.name === name).flatMap(batch => batch.rows);
+        if (prefix.length) rows[name] = prefix.concat(rows[name]);
+      }
       const { generation, revision, wrongClearedAttemptId } = state;
-      return { attempts, sessions, legacyWrong, generation, revision, wrongClearedAttemptId };
+      return { ...rows, generation, revision, wrongClearedAttemptId };
     }),
 
     async submit(attempt, session, generation) {
@@ -108,11 +142,17 @@ function storeFor(db) {
       if ('attemptId' in attempt || (session && ('sessionId' in session || session.runId !== attempt.runId))) {
         throw new Error('제출할 회차 정보가 올바르지 않습니다.');
       }
-      return change({ generation }, async ({ attempts, sessions }) => {
-        const [saved, completed] = await Promise.all([
+      return change({ generation }, async ({ attempts, sessions, archive }) => {
+        const lookup = archive.index('lookup');
+        const [liveAnswer, liveSession, answers, results, duplicate] = await Promise.all([
           read(attempts.index('submissionId').get(attempt.submissionId)),
           read(sessions.index('runId').get(attempt.runId)),
+          generation && read(lookup.get(submissionKey(attempt))),
+          generation && read(lookup.get(sessionKey(attempt))),
+          generation && read(lookup.getKey(questionKey(attempt))),
         ]);
+        const saved = liveAnswer ?? (answers && answers.rows.find(row => row.submissionId === attempt.submissionId));
+        const completed = liveSession ?? (results && results.rows.find(row => row.runId === attempt.runId));
         if (saved) {
           const fields = ['runId', 'number', 'itemId', 'symbol', 'expected', 'answer', 'isCorrect', 'questionKind', 'script', 'mode'];
           if (fields.some(key => saved[key] !== attempt[key]) ||
@@ -122,15 +162,17 @@ function storeFor(db) {
           return false;
         }
         if (completed) throw new Error('이미 끝난 회차입니다.');
+        if (duplicate) throw new Error('이미 답안을 제출한 문항입니다.');
         attempts.add(attempt);
         if (session) sessions.add(session);
       });
     },
 
-    clearWrong: (generation, revision) => change({ generation, revision }, async ({ attempts, legacyWrong }, state) => {
+    clearWrong: (generation, revision) => change({ generation, revision }, async ({ attempts, legacyWrong, archive }, state) => {
       const last = await read(attempts.openKeyCursor(null, 'prev'));
       state.wrongClearedAttemptId = last?.key ?? 0;
       legacyWrong.clear();
+      archive.delete(IDBKeyRange.bound(['legacyWrong', 0], ['legacyWrong', Number.MAX_SAFE_INTEGER]));
     }),
 
     restore: (parsed, generation, revision) => change({ generation, revision }, async (stores, state) => {
@@ -144,10 +186,8 @@ function storeFor(db) {
         if (partial) throw new Error('기존 기록을 교체하려면 구형 JSON 두 파일을 함께 선택하세요.');
         if (!collections.some(name => snapshot[name].length)) throw new Error('빈 기록으로 교체할 수 없습니다.');
       }
-      for (const name of collections) {
-        stores[name].clear();
-        for (const row of snapshot[name]) stores[name].add(row);
-      }
+      stores.archive.clear();
+      for (const name of collections) replaceRows(stores[name], stores.archive, snapshot[name]);
       state.generation++;
       state.wrongClearedAttemptId = snapshot.wrongClearedAttemptId;
       if (kind !== 'backup') state.fingerprint = fingerprint;
