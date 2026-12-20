@@ -63,7 +63,7 @@ const questions = ['し는 어떻게 읽어?', 'ねこ 뜻 알려줘', 'は 조�
 const chips = list => `<div class="chips">${list.map(question=>`<button data-ask="${esc(question)}">${esc(question)}</button>`).join('')}</div>`;
 export function chat() {
   return `<section class="narrow"><h1>학습 질문</h1>
-    <p>등록된 자료와 이 브라우저의 학습 기록에서 답을 찾아요. 한 번에 한 가지씩 물어보세요.</p>
+    <p>기본 학습 자료와 이 브라우저의 기본 학습 기록에서 답을 찾아요. 한 번에 한 가지씩 물어보세요.</p>
     <label for="question">질문 내용</label><form id="ask"><input id="question" name="question" maxlength="2000" required aria-label="학습 질문" placeholder="예) 오늘 단어 뜻 정답률 알려줘…" autocomplete="off">
     <button class="primary" aria-label="질문하기">${icon('send',18)} 질문</button></form>
     <div id="response" aria-live="polite"></div><h2>자료 찾기</h2>${chips(questions.slice(0,5))}
@@ -94,12 +94,16 @@ export function settings(font, blocked) {
       <div class="sample" lang="ja">あいう · アイウ</div><div id="size-warning" role="status"></div></div>
     <h2>학습 기록 관리</h2><div class="box pad">
     <p>기록은 이 기기의 현재 브라우저에 저장돼요. 기기를 바꾸거나 사이트 데이터를 지우기 전에 백업하세요.</p>
-    <button class="outline" id="backup" ${blocked?'disabled':''}>${icon('backup')} JSON 백업 저장</button>
+    <button class="primary" id="backup-all" ${blocked?'disabled':''}>${icon('backup')} 전체 백업 저장</button>
+    <div id="parts"></div><small>기본 학습과 확장 학습을 함께 저장합니다. 32 MiB를 넘으면 나눠 저장해요.</small>
+    <button class="outline" id="backup" ${blocked?'disabled':''}>${icon('backup')} 기본 학습 JSON 백업 저장 · 확장 제외</button>
     <small>파일에는 제출한 답안이 들어 있습니다. 안전한 곳에 보관하세요.</small><hr>
     <h3>기록 가져오기</h3>
     <p>Windows 앱을 닫고 복사한 <code>learning.db</code> 또는 웹 백업을 선택하세요. 구형 오답·이력 JSON은 두 파일을 함께 선택할 수 있어요.</p>
     <label class="outline file">${icon('import')} 파일 선택<input type="file" id="files" accept=".db,.json,.sqlite,.sqlite3" multiple ${blocked?'disabled':''}></label>
-    <small>최대 32MB · 기기 안에서만 처리합니다.</small><p class="caution">가져오면 현재 기록 전체가 교체돼요.</p>
+    <small>최대 32 MiB · 기기 안에서만 처리합니다.</small>
+    <label class="outline file">${icon('import')} 분할 백업 전체 선택<input type="file" id="split-files" accept=".json" multiple ${blocked?'disabled':''}></label>
+    <p class="caution">전체 백업은 두 영역을 교체합니다. Windows 기록과 이전 백업은 기본 학습만 교체해요.</p>
     <div id="import-preview" aria-live="polite"></div></div></section>`;
 }
 
@@ -107,19 +111,23 @@ export function hasRecords(s) {
   return !!(s.sessions.length || s.attempts.length || s.legacyWrong.length);
 }
 
-export function compare(current, parsed) {
+export function compare(current, parsed, course) {
   const fields = s => [s.sessions.length, s.attempts.length, s.legacyWrong.reduce((a,i)=>a+i.count,0),
     wrongRows(s,{questionKind:'reading'}).length,...['hiragana','katakana'].map(k=>'Lv. '+unlocked(s.sessions,k))];
   const before = fields(current);
   const after = fields(parsed.snapshot);
-  const populated = hasRecords(current);
-  const disabled = populated && (parsed.partial || !hasRecords(parsed.snapshot));
+  const populated = hasRecords(current) || !!(parsed.course && course?.runs.length);
+  const disabled = populated && (parsed.partial || (!hasRecords(parsed.snapshot) && !parsed.course?.runs.length));
   return `<hr><h3>가져오기 미리보기</h3><table><thead><tr><th>항목</th><th>현재</th><th>교체 후</th></tr></thead>
     <tbody>${['완료한 학습','제출 답안','날짜 없는 오답','읽기 복습','히라가나','가타카나'].map((name,i)=>
-      `<tr><th>${name}</th><td>${before[i]}</td><td>${after[i]}</td></tr>`).join('')}</tbody></table>
+      `<tr><th>${name}</th><td>${before[i]}</td><td>${after[i]}</td></tr>`).join('')}
+      ${course?`<tr><th>확장 회차</th><td>${course.runs.length}</td><td>${(parsed.course??course).runs.length}</td></tr>
+      <tr><th>확장 답안</th><td>${course.answers.length}</td><td>${(parsed.course??course).answers.length}</td></tr>`:''}</tbody></table>
+      <p>${parsed.course?'기본과 확장 기록을 함께 교체합니다.':'확장 기록은 그대로 유지됩니다.'}</p>
+      <div id="restore-parts"></div>
     ${parsed.warnings.map(w=>`<p>${esc(w)}</p>`).join('')}
     ${disabled?'<p role="alert">기존 기록이 있어 빈 파일이나 구형 JSON 한 종류만으로 교체할 수 없습니다.</p>': populated?
-      '<p class="bad">현재 기록 전체가 선택한 파일의 내용으로 교체됩니다. 백업 이후에 푼 문제도 사라집니다.</p><button class="outline" id="before-restore">현재 기록 먼저 백업</button>':''}
+      '<p class="bad">선택한 영역의 기존 기록을 교체합니다. 백업 이후에 푼 문제도 사라집니다.</p><button class="outline" id="before-restore">현재 기록 먼저 백업</button>':''}
     <div class="actions"><button class="plain" id="cancel-import">취소</button>
     <button id="restore" class="primary" ${populated?'disabled':''}>기록 가져오기</button></div>`;
 }

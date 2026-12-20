@@ -30,7 +30,7 @@ export function navigation(active) {
     <nav aria-label="주 메뉴">${Object.keys(names).slice(0,-1).map(link).join('')}</nav>${link('settings')}</div>`;
 }
 
-export function home(snapshot, day) {
+export function home(snapshot, day, course) {
   const { attempts, sessions } = snapshot;
   const today = summary([], attempts.filter(row => row.createdAt.startsWith(day)));
   const errors = wrongRows(snapshot, { questionKind:'reading' });
@@ -38,7 +38,7 @@ export function home(snapshot, day) {
   const hint = errors.length ? `읽기 오답 ${errors.length}개` :
     wrongRows(snapshot).length ? '읽기 복습 대상은 없어요.' : '첫 오답이 생기면 여기서 복습할 수 있어요.';
   return `<div class="section-head"><h1>오늘의 학습</h1>
-    <a href="#history" class="daily">${icon('today',18)} 오늘 <b>${today.submitted}문제</b>
+    <a href="#history" class="daily">${icon('today',18)} 기본 · 오늘 <b>${today.submitted}문제</b>
     ${today.submitted?`· 제출 <b>${pct(today.attemptAccuracy)}</b>`:''}</a></div>
     <section class="landscapes" aria-label="문자 학습">
       ${Object.entries(scripts).map(([key,title],i)=>{
@@ -58,6 +58,12 @@ export function home(snapshot, day) {
         <span><b>오답 노트 ${icon('next',16)}</b><small>${hint}</small></span></a>
       ${errors.length?`<span class="samples" lang="ja">${errors.slice(0,3).map(r=>esc(r.symbol)).join('　')}</span>
         <button class="primary" data-mode="review">${icon('review',18)} ${Math.min(10,errors.length)}문제 복습</button>`:''}
+    </section>
+    <section class="review-link box" style="margin-top:12px">
+      <a href="#course"><span class="tile" style="background:var(--sky);color:var(--cool)">${icon('language')}</span>
+      <span><b>일본어 확장 학습 ${icon('next',16)}</b><small>${course?.today||course?.due?
+        '오늘 '+course.today+'문제 · 복습 '+course.due+'개':'단어부터 회화·듣기까지 · 자유 연습'}</small></span></a>
+      <a href="#course" class="outline">과정 보기</a>
     </section>
     <div class="section-head sub"><h2>유형별 연습</h2><a href="#reference">${icon('book',17)} 가나표 보기 ${icon('next',16)}</a></div>
     <section class="practices" aria-label="유형별 연습">
@@ -142,6 +148,7 @@ export function result(run, nextLevel) {
     ${nextLevel?`<button class="primary" id="next-level" data-next="${nextLevel}">Lv.${nextLevel} 시작 ${icon('arrow',17)}</button>`:''}
     <button class="${nextLevel?'outline':'primary'}" id="again">${icon('review')} 다시 풀기</button>
     ${run.levelMode?`<button class="outline" data-mode="${run.levelMode}">레벨 선택</button>`:'<a class="outline" href="#home">학습으로</a>'}</div>
+    ${run.level===4&&game&&run.correct>=16?'<a href="#course" class="back">공통 과정 보기 →</a>':''}
     <a href="#wrong" class="back">오답 노트 보기 ${icon('next',16)}</a></section>`;
 }
 
@@ -160,7 +167,7 @@ export function wrong(snapshot) {
     <span>${kinds[r.questionKind]} · ${r.count}회</span>
     <span>${r.questionKind==='reading'?'읽기':'정답'}<b>${esc(r.expected)}</b></span>
     <span>마지막 답<b>${esc(r.lastAnswer)}</b></span></div>`;
-  return `<section class="narrow"><h1>오답 노트</h1>
+  return `<section class="narrow"><h1>오답 노트</h1><div class="tabs"><a href="#wrong" aria-current="page">기본 학습</a><a href="#wrong/course">확장 학습</a></div>
     ${!rows.length?empty('check','아직 오답이 없어요.','연습에서 틀린 문제가 여기에 쌓입니다.'):`
     <div class="box review-link"><div><b>읽기 오답 ${count}개</b>
       <small>${count?'한 번에 최대 10문제':'읽기 복습 대상은 없어요.'}</small></div>
@@ -186,6 +193,7 @@ export function history(snapshot) {
   const row = (title,info,sum) => `<div class="row"><span><b>${esc(title)}</b><small>${esc(info)}</small></span>
     <span>${sum.correct} / ${sum.questions}</span><b>${pct(sum.sessionAccuracy)}</b></div>`;
   return `<section class="narrow"><div class="section-head"><h1>학습 기록</h1><a href="#chat">기간별 질문 ${icon('next',16)}</a></div>
+    <div class="tabs"><a href="#history" aria-current="page">기본 학습</a><a href="#history/course">확장 학습</a></div>
     ${sessions.length || attempts.length ? `<section class="box metrics">
       ${metric('완료 횟수',sessions.length+'회','종료한 게임과 연습')}
       ${metric('회차 정답률',pct(s.sessionAccuracy),`${s.correct} / ${s.questions}문제`)}

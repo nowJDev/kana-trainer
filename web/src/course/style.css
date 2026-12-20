@@ -1,0 +1,92 @@
+/* 확장 과정의 단원 선택·문제 조작·오답 비교를 기본 학습 노트와 맞춘다. */
+.course-panel,.subject,.course-mark strong,.course-note,.passed { display:flex; align-items:center; gap:12px }
+.course-panel,.course-note { justify-content:space-between; margin:22px 0 16px; flex-wrap:wrap }
+.course-panel :is(h2,p),.course-mark p { margin:0 }
+.course-panel p { margin-top:4px }
+.subjects,.course-columns,.course-form { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px }
+.subjects { grid-template-columns:repeat(3,minmax(0,1fr)) }
+.subject { padding:18px 20px; justify-content:start; transition:border-color .15s }
+.subject:hover { border-color:var(--action) }
+.subject > [lang] { display:grid; place-items:center; width:54px; line-height:54px; border-radius:50%;
+  font-size:1.75rem; color:var(--warm); background:var(--peach); flex-shrink:0 }
+.subject:nth-child(even) > [lang] { color:var(--cool); background:var(--sky) }
+.subject:nth-child(3n) > [lang] { color:var(--success); background:var(--mint) }
+.subject strong { font-size:1.13rem }
+.subject small,.course-log b { display:block }
+.subject svg,.course .level > :last-child { margin-left:auto }
+.course .level > :last-child { flex-shrink:0 }
+.course .level:disabled { border-color:var(--rule) }
+.course-columns { gap:32px; grid-template-columns:1.25fr 1fr }
+.course .level > svg:first-child { color:var(--link) }
+.passed { color:var(--success); gap:4px; font-size:.875rem }
+.course-form label { font-weight:680; min-width:0 }
+.course select,.course input:not([type=checkbox]) { display:block; background:var(--surface); color:var(--ink);
+  border-radius:10px; border:1px solid var(--field); padding:9px 12px; min-height:48px; width:100%; margin-top:6px }
+.course-form .sound-switch { display:flex; align-items:center; gap:8px; min-height:48px }
+.sound-switch input { width:21px; height:21px; accent-color:var(--link) }
+.course-note { grid-column:1/-1; border-top:1px solid var(--rule); padding-top:16px; margin:4px 0 0; color:var(--muted) }
+.course-note .primary { margin-left:auto }
+.course-question { background:repeating-linear-gradient(transparent 0 35px,color-mix(in srgb,var(--grid) 35%,transparent) 35px 36px),var(--surface) }
+.stimulus { margin:18px 0 6px; white-space:pre-line; font-size:clamp(32px,calc(var(--size)*1.85),82px); line-height:1.45 }
+.stimulus.sentence { font-size:clamp(20px,var(--size),56px); text-wrap:pretty; line-height:1.7 }
+.stimulus[lang=ja] { word-break:normal; line-break:strict }
+[data-question^=D03] .stimulus,[data-question^=R03] .stimulus {
+  text-align:start; font-size:clamp(18px,calc(var(--size)*.9),42px); padding-inline:8px;
+}
+.course-question .plain { font-size:.9rem; color:var(--link); margin-top:6px }
+.course-question .plain:hover { color:var(--action) }
+.course-audio { margin-top:16px }
+.course-audio button { margin:4px }
+.course-audio a { font-size:.8rem; color:var(--muted); text-decoration:underline }
+#sound-state { margin-top:10px }
+#course-controls[inert] { opacity:.55 }
+#course-controls[hidden] { display:none }
+#course-answer { display:flex; gap:10px }
+#course-answer input { margin-top:0; min-width:0; font-size:1.125rem }
+#course-answer button { min-width:88px }
+.course .choices { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.course .choices button { padding:14px 26px; font-size:clamp(16px,var(--size),22px) }
+.course .choices button span[lang=ja] { font-size:clamp(21px,var(--size),40px) }
+.course-mark { border-radius:12px; text-align:left; padding:16px 20px; margin:12px 0; background:var(--mint); color:var(--success) }
+.course-mark.bad { background:var(--rose); color:var(--danger) }
+.course-mark strong { gap:6px; margin-bottom:4px }
+.course-mark p { margin-top:8px; color:var(--ink) }
+#course-feedback .primary { width:100% }
+#placed,.tiles { display:flex; flex-wrap:wrap; justify-content:center; gap:8px; margin:12px 0 18px }
+#placed { border:1px dashed var(--field); padding:12px; border-radius:10px }
+#placed span { padding:4px 8px; font-size:1.125rem }
+#placed .active-pair { background:var(--sky); border-radius:5px; color:var(--cool) }
+#placed span[lang],.tiles button[lang] { font-size:clamp(20px,var(--size),44px) }
+.course-total { font-size:2rem; font-weight:760; margin-top:16px; color:var(--success) }
+.course-total small { font-size:1rem; display:block }
+.course-detail,.course-log { text-align:left }
+.course-log { padding-block:12px }
+.course-log+.course-log { border-top:1px solid var(--rule) }
+.course .course-log b { white-space:pre-line }
+.course .course-log .course-mark b { display:inline }
+.course summary small { display:block; font-weight:500; margin-top:4px }
+.course summary { min-height:44px }
+.course-result { max-width:740px }
+@media(max-width:900px) {
+  .course-columns { grid-template-columns:1fr; gap:0 }
+  .subjects { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px }
+}
+@media(max-width:600px) {
+  .subject { padding:12px 10px; gap:9px }
+  .subject > [lang] { width:34px; line-height:34px; font-size:1.25rem }
+  .subject strong { font-size:1rem }
+  .subject small { font-size:.78rem }
+  .subject svg { display:none }
+  .course-form,.course .choices:has(span:not([lang])) { grid-template-columns:1fr }
+  .course-panel p { font-size:.92rem }
+  .course-panel { gap:8px }
+  .course-note .primary { width:100% }
+  .course .choices button { padding:12px 22px }
+  .course .level { gap:8px }
+  .course .level small { font-size:.81rem }
+}
+@media(max-width:359px) {
+  .course .choices,.subjects { grid-template-columns:1fr }
+  .subject svg { display:block }
+  .course .level { flex-wrap:wrap }
+}
