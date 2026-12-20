@@ -1,0 +1,19 @@
+Kana Trainer · 일본어 듣기 v1 (001.mp3–050.mp3)
+
+이 파일들은 아래 음성 모델로 학습용 대본을 미리 합성한 MP3입니다.
+원본 음성 모델은 배포하지 않습니다. 발화 속도를 조절하고 양 끝의 무음을
+줄인 뒤 음량을 맞춰 MP3로 변환했습니다. 실제 사람이 녹음한 낭독이 아닙니다.
+
+HTS Voice "Mei" (mei_normal.htsvoice)
+Released by MMDAgent Project Team, http://www.mmdagent.jp/
+Copyright (c) 2009–2013 Nagoya Institute of Technology, Department of Computer Science
+Some rights reserved.
+Creative Commons Attribution 3.0 Unported (CC BY 3.0)
+https://creativecommons.org/licenses/by/3.0/
+https://raw.githubusercontent.com/r9y9/pyopenjtalk/master/pyopenjtalk/htsvoice/LICENSE_mei_normal.htsvoice
+
+The MP3 files in audio/v1 are synthesized with HTS Voice "Mei" using Open JTalk.
+Speech rate, silence padding and volume were adjusted before encoding.
+These audio files are distributed under CC BY 3.0. Retain the attribution and
+license link when sharing them, and indicate any adaptations you make.
+The voice creators do not endorse this application.
