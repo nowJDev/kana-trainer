@@ -2,6 +2,10 @@
 import source from '../data/content.json' with {type:'json'};
 import { catalog } from './catalog.js';
 import { listening } from './listening.js';
+import { extraDialogue } from './life/dialogue.js';
+import { extraGrammar } from './life/grammar.js';
+import { extraWords } from './life/words.js';
+import { classify } from './life/legacy.js';
 import { levels } from './engine.js';
 
 const sources=new Map();
@@ -24,7 +28,7 @@ export function buildPath({id,nodes},packs) {
     versions.set(pack.id,pack.version);
     for (const q of pack.items) {
       if (!q.id || !q.goal || !q.group || byId.has(q.id)) throw new Error('문항 식별자와 학습 목표를 확인해 주세요.');
-      byId.set(q.id,{...q,packId:pack.id,revision:pack.version,sourceIds:sources.get(q.group)??[]});
+      byId.set(q.id,{...q,practiceOnly:!!pack.practiceOnly,packId:pack.id,revision:pack.version,sourceIds:sources.get(q.group)??[]});
     }
   }
   function available(history) {
@@ -38,6 +42,9 @@ export const beginner=buildPath({
   id:'beginner',
   nodes:levels.map((label,i)=>({label,id:String(i+5),requires:i?[String(i+4)]:[],minimum:16,size:20})),
 },[
-  {id:'foundation',version:'1',approved:true,items:catalog},
+  {id:'foundation',version:'1',approved:true,items:catalog.map(classify)},
   {id:'listening',version:'1',approved:true,items:listening},
+  {id:'life.grammar',version:'1',approved:true,practiceOnly:true,items:extraGrammar},
+  {id:'life.words',version:'1',approved:true,practiceOnly:true,items:extraWords},
+  {id:'life.dialogue',version:'1',approved:true,practiceOnly:true,items:extraDialogue},
 ]);

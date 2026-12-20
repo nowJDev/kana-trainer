@@ -84,7 +84,7 @@ export function courseMethods(read, query, change) {
       return { today: today ?? 0, due, generation, revision };
     }),
 
-    startCourse: (run, generation) => change({ generation }, async (stores, state) => {
+    startCourse: (run, generation, revision) => change(revision === undefined ? { generation } : { generation, revision }, async (stores, state) => {
       validateRun(run);
       const runs = stores.courseRuns;
       if (run.mode === 'level' || run.mode === 'daily') {

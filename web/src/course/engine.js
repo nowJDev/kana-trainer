@@ -35,7 +35,7 @@ export function updateSchedule(t,date,independent) {
   }
 }
 
-export function analyze({answers=[],cleared=0},day) {
+export function analyze({answers=[],cleared=0},day,byId) {
   const targets = new Map(), recent = new Map();
   let today=0, due=0, weak=0;
   for (const row of answers) {
@@ -51,6 +51,7 @@ export function analyze({answers=[],cleared=0},day) {
     if (!row.scheduled) continue;
     for (const {goal,isCorrect} of row.effects) {
       const t = targets.get(goal) ?? {goal,stage:-1,errors:0,open:false,last:[],next:''};
+      t.band = byId?.get(row.qid)?.band??0;
       const independent = isCorrect && !row.helped;
       updateSchedule(t,date,independent);
       if (row.answerId>cleared) {
@@ -61,9 +62,19 @@ export function analyze({answers=[],cleared=0},day) {
       targets.set(goal,t);
     }
   }
+  if (byId && targets.size) {
+    for (const t of targets.values()) t.unavailable=true;
+    for (const q of byId.values()) {
+      for (const goal of q.goals??[q.goal]) {
+        const t=targets.get(goal);
+        if (t && (q.band??0)<=t.band) t.unavailable=false;
+      }
+    }
+  }
   for (const t of targets.values()) {
     t.rate = t.last.length ? t.last.filter(Boolean).length/t.last.length : 1;
     t.bucket = t.next<=day ? 2 : t.open || (t.last.length>=3 && t.rate<0.6) ? 0 : 3;
+    if (t.unavailable) continue;
     if (t.bucket===2) due++;
     if (t.bucket===0) weak++;
   }
@@ -140,20 +151,57 @@ function interleave(items,rng) {
   return out;
 }
 
+// 연습은 같은 우선순위와 분야의 맨 앞 후보만 비교한다. 이미 쓴 그룹은 다시 훑지 않는다.
+function practiceQueues(list) {
+  const queues=new Map();
+  for (const item of list) {
+    const key=item.q.type[0]+(item.penalty*4+item.bucket);
+    if (!queues.has(key)) queues.set(key,{items:[],index:0});
+    queues.get(key).items.push(item);
+  }
+  return [...queues.values()];
+}
+
+function* heads(queues,taken,reviewed) {
+  for (const queue of queues) {
+    const {items}=queue;
+    while (queue.index<items.length && groups(items[queue.index].q).some(key=>taken.has(key))) queue.index++;
+    let repeat;
+    for (let i=queue.index;i<items.length;i++) {
+      const item=items[i];
+      if (groups(item.q).some(key=>taken.has(key))) continue;
+      if (reviewed.has(item.goal)) {
+        repeat??=item;
+        continue;
+      }
+      yield item;
+      repeat=null;
+      break;
+    }
+    if (repeat) yield repeat;
+  }
+}
+
 // 먼저 희소한 출제 칸을 채운다. 같은 단어를 공유하는 칸은 기존 선택을 옮겨 자리를 확보한다.
 export function select(pool,{mode,level=0,seed,count=sizes[mode],goals},state=analyze({},'')) {
   const rng=random(seed), adaptive=personal.includes(mode), mixed=mode==='exam'||level===10 && mode==='level';
   const slots=bySlot(mode,level,count);
   const byKey=new Map(Object.keys(slots).map(k=>[k,[]]));
-  for (const q of shuffle(pool,rng)) {
+  // 고정 모드에서는 섞기 전부터 원래 순서를 유지해야 같은 시드의 결과가 같다.
+  const practice=mode==='free'||mode==='custom';
+  const active=flexible.includes(mode)?pool:pool.filter(q=>!q.practiceOnly);
+  const singles=mode==='weak'?new Set(active.filter(q=>q.type==='W01').map(q=>q.goal)):null;
+  for (const q of shuffle(active,rng)) {
     if (!flexible.includes(mode) && (q.audio || q.picture || ['W07','W08','K09'].includes(q.type))) continue;
     if (mode==='timer' && q.kind!=='choice') continue;
     const list=byKey.get(slotOf(q,mode,level));
     if (!list) continue;
-    const goal = (q.goals??[q.goal]).find(g=>goals?.has(g) || [0,2].includes(state.targets.get(g)?.bucket)) ?? q.goal;
+    const goal = (q.goals??[q.goal]).find(g=>goals?goals.has(g):[0,2].includes(state.targets.get(g)?.bucket)) ?? q.goal;
     if (goals && !goals.has(goal)) continue;
+    if (q.goals && singles?.has(goal)) continue;
     const target=state.targets.get(goal);
     const bucket=target?.bucket??1;
+    if (mode==='weak' && target && (q.band??0)>(target.band??0)) continue;
     if (mode==='weak' && !goals && ![0,2].includes(bucket)) continue;
     const recent=adaptive && bucket!==2 ? state.recent.findIndex(set=>groups(q).some(k=>set.has(k))) : -1;
     list.push({q,goal,target,bucket,penalty:recent<0?0:2-recent});
@@ -186,27 +234,39 @@ export function select(pool,{mode,level=0,seed,count=sizes[mode],goals},state=an
     if (adaptive || mode==='weak') list.sort((a,b)=>a.penalty-b.penalty ||
       priority.indexOf(a.bucket)-priority.indexOf(b.bucket) ||
       (a.bucket===2?a.target.next.localeCompare(b.target.next):a.bucket===0?a.target.rate-b.target.rate:0));
+    // 과목별로 한 번씩 고르되 기한과 취약도, 최근 회피와 배정량을 우선한다.
+    const queues=practice?practiceQueues(list):null;
+    const counts=new Map();
     const types=new Set();
     for (let i=0;i<slots[key];i++) {
       const row={list};
       let best=null, score=Infinity;
-      for (const item of list) {
+      for (const item of queues?heads(queues,taken,reviewed):list) {
         if (mode==='weak' && (item.q.goals??[item.goal]).some(g=>reviewed.has(g))) continue;
         if (groups(item.q).some(k=>taken.has(k))) continue;
         const rank=item.penalty*4 + (adaptive && remaining[item.bucket]<=0?1:0) +
           (mixed && types.size===1 && types.has(item.q.type)?16:0);
-        if (rank<score) { best=item; score=rank; }
-        if (!rank) break;
+        // 최근 출제 회피(4), 목표 중복 회피(2), 남은 배정량(1), 복습 순서, 분야 순이다.
+        const balance=practice?(reviewed.has(item.goal)?2:0) + (priority.indexOf(item.bucket) +
+          (counts.get(item.q.type[0])??0)/(count+1))/4:0;
+        if (rank+balance<score) { best=item; score=rank+balance; }
+        if (!score) break;
       }
       if (best) assign(row,best);
       else if (!(byKey.size>1 && exchange(row,new Set()))) break;
       for (const g of row.current.q.goals??[row.current.goal]) reviewed.add(g);
+      const area=row.current.q.type[0];
+      counts.set(area,(counts.get(area)??0)+1);
       types.add(row.current.q.type);
       picked.push(row);
     }
   }
   if (['level','exam','daily'].includes(mode) && picked.length!==count) return [];
   const all=picked.map(r=>r.current.q);
+  if (practice && all.length<count && all.some(q=>q.groups)) {
+    const individual=select(pool.filter(q=>!q.groups),{mode,level,seed,count,goals},state);
+    if (individual.length>all.length) return individual;
+  }
   if (mixed && [5,6,7,8,9].some(n=>new Set(all.filter(q=>q.level===n).map(q=>q.type)).size<2)) return [];
   return mode==='weak'?all:interleave(all,rng);
 }
