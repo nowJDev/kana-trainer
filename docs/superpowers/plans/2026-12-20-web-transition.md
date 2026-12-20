@@ -1,6 +1,6 @@
 # Kana Trainer 웹 기본판 Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Windows v0.4.0의 학습 결과와 기록을 브라우저에서 이어가도록 웹 기본판을 출시한다.
 
@@ -24,7 +24,7 @@
 
 ## Interfaces
 
-ES modules. web/src/data/content.json contains {items,relations,patterns?} using original LearningDatabase.items() and .relations() snake_case keys, payload decoded. Use import data from '../data/content.json' with { type: 'json' }; Node24. Snapshot {sessions,attempts,legacyWrong,wrongClearedAttemptId,generation,revision} integer generation/revision. attempt={attemptId (auto),submissionId,runId,number (1-based),itemId (nullable),symbol,expected,answer,isCorrect (bool),questionKind,script,mode,createdAt (local YYYY-MM-DDTHH:mm:ss),offset (optional number)}. session={sessionId(auto),runId,title,mode,script,correct,questions,createdAt}. legacyWrong={legacyId,itemId,symbol,expected,count,lastAnswer,questionKind,script}. script hiragana/katakana/''. web/src/core/stats.js exports unlocked(sessions,script) number, wrongRows(snapshot,{script,kind,questionKind,start,end,limit}={}) returns array {symbol,expected,count,lastAnswer,questionKind,legacyCount,...} start/end local YYYY-MM-DD half-open, no limit by default; summary(sessions,attempts) => {correct,questions,submittedCorrect,submitted,sessionAccuracy,attemptAccuracy} null if no denominator, accuracy in %. web/src/chat/ask.js exports ask(message,snapshotOrNull,{today,contextItemId}={}) synchronous response {code,answer,intent,sources:[{label,...}],suggestions:string[],data,match_source}, today local date string. web/src/storage/db.js exports async openStore() => {snapshot(),submit(attempt,sessionOrNull,generation),clearWrong(generation,revision),restore(parsed,generation,revision),close()} (async methods except close; refresh snapshot after mutation); web/src/import/files.js exports async parseFiles(filesArray) => {snapshot,fingerprint,kind ('legacy'|'sqlite'|'backup'),partial (single legacy),warnings:string[]}, exportBackup(snapshot) => JSON string. web/src/core/quiz.js exports prepare(kind,script,level,snapshot,rng=Math.random) => {kind,mode,title,script,level,questions,lives (number or null)}, kind romaji (Lv.4 word),choice,matching,particle,confusing,review,example. question {prompt,hint,after,choices:string[] or null,symbol,expected,questionKind,itemId,script}; grade(question,answerStringOrChoiceNumberString) => {isCorrect,answer,correctLabel}; progress({correct,streak,bestStreak,lives},isCorrect) => updated counts. All HTML escaped in UI.
+ES modules. `web/src/data/content.json`은 버전, 원본 `LearningDatabase.items()`와 `relations()`의 필드명 및 디코딩된 payload를 유지한다. Snapshot {sessions,attempts,legacyWrong,wrongClearedAttemptId,generation,revision} integer generation/revision. attempt={attemptId (auto),submissionId,runId,number (1-based),itemId (nullable),symbol,expected,answer,isCorrect (bool),questionKind,script,mode,createdAt (local YYYY-MM-DDTHH:mm:ss),offset (optional number)}. session={sessionId(auto),runId,title,mode,script,correct,questions,createdAt}. legacyWrong={legacyId,itemId,symbol,expected,count,lastAnswer,questionKind,script}. script hiragana/katakana/''. web/src/core/stats.js exports unlocked(sessions,script) number, wrongRows(snapshot,{script,kind,questionKind,start,end,limit}={}) returns array {symbol,expected,count,lastAnswer,questionKind,legacyCount,...} start/end local YYYY-MM-DD half-open, no limit by default; summary(sessions,attempts) => {correct,questions,submittedCorrect,submitted,sessionAccuracy,attemptAccuracy} null if no denominator, accuracy in %. web/src/chat/ask.js exports ask(message,snapshotOrNull,{today,contextItemId}={}) synchronous response {code,answer,intent,sources:[{label,...}],suggestions:string[],data,match_source}, today local date string. web/src/storage/db.js exports async openStore() => {snapshot(),submit(attempt,sessionOrNull,generation),clearWrong(generation,revision),restore(parsed,generation,revision),close()} (async methods except close; refresh snapshot after mutation); web/src/import/files.js exports async parseFiles(filesArray) => {snapshot,fingerprint,kind ('legacy'|'sqlite'|'backup'),partial (single legacy),warnings:string[]}, exportBackup(snapshot) => JSON string. web/src/core/quiz.js exports prepare(kind,script,level,snapshot,rng=Math.random) => {kind,mode,title,script,level,questions,lives (number or null)}, kind romaji (Lv.4 word),choice,matching,particle,confusing,review,example. question {prompt,hint,after,choices:string[] or null,symbol,expected,questionKind,itemId,script}; grade(question,answerStringOrChoiceNumberString) => {isCorrect,answer,correctLabel}; progress({correct,streak,bestStreak,lives},isCorrect) => updated counts. 사용자 입력은 화면 출력 전 이스케이프한다.
 
 ### Task 1: 자료·게임·집계
 
@@ -32,35 +32,35 @@ ES modules. web/src/data/content.json contains {items,relations,patterns?} using
 
 **Interfaces:** 위 공통 계약에서 prepare, grade, progress, unlocked, wrongRows, summary와 content를 사용한다.
 
-- [ ] 먼저 실패 사례를 추가한다. `assert.equal(unlocked([{mode:"romaji:hiragana:level1",correct:16,questions:20}],"hiragana"),2)`.
-- [ ] `node --test test/quiz.test.js`에서 기능 부재로 실패하는지 확인한다.
-- [ ] 콘텐츠 442건·관계 10건, 중복과 동음 선택지 제거, 허용 입력, 목숨, 해금과 두 분모를 검증한다.
-- [ ] `node --test test/quiz.test.js` 성공과 관련 화면을 확인하고 전체 회귀에서 누락을 검사한다.
-- [ ] 검증 후 관련 파일을 묶어 “자료·게임·집계 구현” 단위로 커밋한다.
+- [x] 먼저 실패 사례를 추가한다. `assert.equal(unlocked([{mode:"romaji:hiragana:level1",correct:16,questions:20}],"hiragana"),2)`.
+- [x] `node --test test/quiz.test.js`에서 기능 부재로 실패하는지 확인한다.
+- [x] 콘텐츠 442건·관계 10건, 중복과 동음 선택지 제거, 허용 입력, 목숨, 해금과 두 분모를 검증한다.
+- [x] `node --test test/quiz.test.js` 성공과 관련 화면을 확인하고 전체 회귀에서 누락을 검사한다.
+- [x] 검증 후 관련 파일을 묶어 “자료·게임·집계 구현” 단위로 커밋한다.
 
 ### Task 2: 브라우저 저장과 복원
 
-**Files:** web/src/storage/db.js, web/src/import/files.js, web/src/import/sqlite.worker.js, test/storage.test.js, package.json, package-lock.json.
+**Files:** web/src/storage/db.js, web/src/storage/records.js, web/src/import/files.js, web/src/import/sqlite.worker.js, test/storage.test.js, package.json, package-lock.json.
 
 **Interfaces:** 위 공통 계약에서 openStore, parseFiles, exportBackup과 Snapshot를 사용한다.
 
-- [ ] 먼저 실패 사례를 추가한다. `assert.equal((await store.snapshot()).attempts.length,1)`.
-- [ ] `node --test test/storage.test.js`에서 기능 부재로 실패하는지 확인한다.
-- [ ] 중복 제출, 강제 중단, 구 세대 충돌, 구 JSON과 SQLite 및 백업 왕복·롤백을 확인한다. sql.js와 fake-indexeddb는 각각 가져오기와 테스트에 사용한다.
-- [ ] `node --test test/storage.test.js` 성공과 관련 화면을 확인하고 전체 회귀에서 누락을 검사한다.
-- [ ] 검증 후 관련 파일을 묶어 “브라우저 저장과 복원 구현” 단위로 커밋한다.
+- [x] 먼저 실패 사례를 추가한다. `assert.equal((await store.snapshot()).attempts.length,1)`.
+- [x] `node --test test/storage.test.js`에서 기능 부재로 실패하는지 확인한다.
+- [x] 중복 제출, 강제 중단, 구 세대 충돌, 구 JSON과 SQLite 및 백업 왕복·롤백을 확인한다. sql.js와 fake-indexeddb는 각각 가져오기와 테스트에 사용한다.
+- [x] `node --test test/storage.test.js` 성공과 관련 화면을 확인하고 전체 회귀에서 누락을 검사한다.
+- [x] 검증 후 관련 파일을 묶어 “브라우저 저장과 복원 구현” 단위로 커밋한다.
 
 ### Task 3: 질문 9종
 
-**Files:** web/src/chat/ask.js, test/chat.test.js.
+**Files:** web/src/chat/ask.js, web/src/chat/parse.js, test/chat.test.js.
 
 **Interfaces:** 위 공통 계약에서 ask와 집계 함수를 사용한다.
 
-- [ ] 먼저 실패 사례를 추가한다. `assert.equal(ask("は 읽기",null).code,"AMBIGUOUS")`.
-- [ ] `node --test test/chat.test.js`에서 기능 부재로 실패하는지 확인한다.
-- [ ] 원본 질문 예시와 미지원·복수 의도 거절, 날짜 경계, 두 가지 정답률·근거·제안과 저장 실패를 확인한다.
-- [ ] `node --test test/chat.test.js` 성공과 관련 화면을 확인하고 전체 회귀에서 누락을 검사한다.
-- [ ] 검증 후 관련 파일을 묶어 “질문 9종 구현” 단위로 커밋한다.
+- [x] 먼저 실패 사례를 추가한다. `assert.equal(ask("は 읽기",null).code,"AMBIGUOUS")`.
+- [x] `node --test test/chat.test.js`에서 기능 부재로 실패하는지 확인한다.
+- [x] 원본 질문 예시와 미지원·복수 의도 거절, 날짜 경계, 두 가지 정답률·근거·제안과 저장 실패를 확인한다.
+- [x] `node --test test/chat.test.js` 성공과 관련 화면을 확인하고 전체 회귀에서 누락을 검사한다.
+- [x] 검증 후 관련 파일을 묶어 “질문 9종 구현” 단위로 커밋한다.
 
 ### Task 4: 화면 연결과 실제 사용
 
@@ -68,23 +68,23 @@ ES modules. web/src/data/content.json contains {items,relations,patterns?} using
 
 **Interfaces:** 위 공통 계약에서 앞선 모듈의 공개 API와 해시 경로를 사용한다.
 
-- [ ] 먼저 실패 사례를 추가한다. `await page.getByRole("heading",{name:"히라가나"}).waitFor()`.
-- [ ] `npm run check:web`에서 기능 부재로 실패하는지 확인한다.
-- [ ] 메뉴 1~11을 홈·연습·기록·자료·질문·설정에 연결한다. 키보드, 중단과 재시작, 가져오기 확인·실패, 모바일 화면을 Chrome에서 검사한다.
-- [ ] `npm run check:web` 성공과 관련 화면을 확인하고 전체 회귀에서 누락을 검사한다.
-- [ ] 검증 후 관련 파일을 묶어 “화면 연결과 실제 사용 구현” 단위로 커밋한다.
+- [x] 먼저 실패 사례를 추가한다. `await page.getByRole("heading",{name:"히라가나"}).waitFor()`.
+- [x] `npm run check:web`에서 기능 부재로 실패하는지 확인한다.
+- [x] 메뉴 1~11을 홈·연습·기록·자료·질문·설정에 연결한다. 키보드, 중단과 재시작, 가져오기 확인·실패, 모바일 화면을 Chrome에서 검사한다.
+- [x] `npm run check:web` 성공과 관련 화면을 확인하고 전체 회귀에서 누락을 검사한다.
+- [x] 검증 후 관련 파일을 묶어 “화면 연결과 실제 사용 구현” 단위로 커밋한다.
 
 ### Task 5: 빌드·문서·배포
 
-**Files:** vite.config.js, .github/workflows/pages.yml, README.md, docs/current-state.md, docs/design-progress-checklist.md, docs/reviews/2026-12-20-web.md.
+**Files:** web/public/licenses.txt, .github/workflows/pages.yml, README.md, docs/current-state.md, docs/design-progress-checklist.md, docs/reviews/2026-12-20-web.md.
 
 **Interfaces:** 위 공통 계약에서 web/dist와 Pages URL를 사용한다.
 
-- [ ] 먼저 실패 사례를 추가한다. `assert.ok(output.some(f=>f.fileName.endsWith(".wasm")))`.
-- [ ] `npm test && npm run build`에서 기능 부재로 실패하는지 확인한다.
-- [ ] 배포 하위 경로, 라이선스, WASM, 개인 파일 제외를 확인한다. 전체 회귀와 검토 후 main 일반 푸시, Pages 게시와 실제 브라우저 점검을 수행한다.
-- [ ] `npm test && npm run build` 성공과 관련 화면을 확인하고 전체 회귀에서 누락을 검사한다.
-- [ ] 검증 후 관련 파일을 묶어 “빌드·문서·배포 구현” 단위로 커밋한다.
+- [x] 먼저 실패 사례를 추가한다. `assert.ok(output.some(f=>f.fileName.endsWith(".wasm")))`.
+- [x] `npm test && npm run build`에서 기능 부재로 실패하는지 확인한다.
+- [x] 배포 하위 경로, 라이선스, WASM, 개인 파일 제외를 확인한다. 전체 회귀와 검토 후 main 일반 푸시, Pages 게시와 실제 브라우저 점검을 수행한다.
+- [x] `npm test && npm run build` 성공과 관련 화면을 확인하고 전체 회귀에서 누락을 검사한다.
+- [x] 검증 후 관련 파일을 묶어 “빌드·문서·배포 구현” 단위로 커밋한다.
 
 ## 최종 확인
 

@@ -1,10 +1,13 @@
 # 현재 구현과 검증 상태.
 
-## 2026-12-20 웹 개발 환경과 설계.
+## 웹 기본판.
 
-기준선 `28e5969`의 Windows v0.4.0을 유지한다. [웹 전환 설계](superpowers/specs/2026-12-20-web-transition-design.md)는 검토안이다. 현재 웹은 환경 확인 화면만 제공한다. `start.bat`은 Vite, `run-kana-trainer.bat`은 기존 Python GUI를 연다. [환경 검토 기록](reviews/2026-12-20-web-environment.md)에 검증 경로와 미검증 범위를 정리했다.
+Windows v0.4.0의 학습 동작을 기준으로 브라우저에서 동작하는 기본판을 구현했다. [승인 설계](superpowers/specs/2026-12-20-web-transition-design.md), [구현 계획](superpowers/plans/2026-12-20-web-transition.md), [검토 기록](reviews/2026-12-20-web.md)을 참고한다. 웹 진입점은 `web/index.html`, 로컬 실행은 `start.bat`이다. 기존 GUI는 `run-kana-trainer.bat`을 사용한다.
 
-기본 질문 9종, 학습과 기록 이전을 검증한 뒤 기본판을 먼저 출시한다. 선택 모델은 검증 후 별도 추가한다. 웹 기능 구현과 Pages 배포는 시작하지 않았다. 다음 단계는 상세 설계 검토와 구현 계획 수립이다.
+브라우저 기본판은 원본 항목 442개와 관계 10개를 바탕으로 학습·기록·참고 자료·규칙 기반 질문을 제공한다. SQLite와 이전 JSON, 웹 백업은 기기 안에서 검증한 뒤 확인을 거쳐 교체한다. 선택형 의미 분류 모델은 별도 검증 후 제공할 예정이다. 실제 Android와 iOS 기기에서의 터치·키보드 동작과 고급 모델은 미검증이다.
+
+[Pages 워크플로](../.github/workflows/pages.yml)는 main에서 Node 24로 빌드한다. 배포 실패 시 기존 정상 배포를 유지하고 이전 정상 커밋으로 복구하는 변경을 검토한다. 버전이 높은 DB를 발견하면 쓰기를 중지하며 사이트 데이터 삭제를 복구 수단으로 사용하지 않는다.
+
 
 ## Windows v0.4.0 구현 기준.
 
