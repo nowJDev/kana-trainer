@@ -1,26 +1,24 @@
-# 파이썬 실행 캐시와 로컬 개발 산출물을 제외한다.
-__pycache__/
-*.py[cod]
-*$py.class
+# 웹 개발 의존성과 빌드 결과를 제외한다.
+node_modules/
+dist/
 
+# 로컬 환경과 개인 학습 기록을 제외한다.
+.env
+.env.*
+.kana-trainer/
+*.db
+*.db-*
+wrong-answers.json
+study-history.json
+
+# 이전 버전에서 남은 로컬 환경도 커밋하지 않는다.
 .venv/
 venv/
 env/
-
-.env
-.env.*
-
+__pycache__/
+*.py[cod]
+*$py.class
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
-
 build/
-dist/
-
-.kana-trainer/
-wrong-answers.json
-
-# 웹 개발 의존성과 로컬 학습 DB를 제외한다.
-node_modules/
-*.db
-*.db-*
