@@ -3,6 +3,9 @@ import content from '../data/content.json' with { type: 'json' };
 import { legacyTime, requireValid, validateSnapshot } from '../storage/records.js';
 import { validateCourse } from '../storage/course-records.js';
 
+import { validatePaths } from '../paths/records.js';
+
+const pathTables = ['pathRuns','pathAnswers'];
 const itemIds = new Set(content.items.map(row => row.item_id));
 const partLimit = 16 * 1024 * 1024;
 const basicTables = ['sessions', 'attempts', 'legacyWrong'];
@@ -15,7 +18,7 @@ export function exportBackup({ sessions, attempts, legacyWrong, wrongClearedAtte
   });
 }
 
-export function exportCourseBackup(snapshot, course) {
+export function exportCourseBackup(snapshot, course, paths) {
   requireValid(snapshot.generation === course.generation && snapshot.revision === course.revision,
     '내보내는 동안 기록이 변경되었습니다. 다시 시도하세요.');
   validateSnapshot(snapshot);
@@ -25,6 +28,13 @@ export function exportCourseBackup(snapshot, course) {
   const header = { format: 'kana-trainer', schemaVersion: 2, contentVersion: content.version,
     exportedAt: new Date().toISOString(), wrongClearedAttemptId, courseVersion: '1' };
   const data = { ...header, sessions, attempts, legacyWrong, course: { runs, answers, admission, cleared } };
+  if (paths) {
+    requireValid(snapshot.generation === paths.generation && snapshot.revision === paths.revision,
+      '내보내는 동안 기록이 변경되었습니다. 다시 시도하세요.');
+    data.paths = { runs: paths.runs, answers: paths.answers, cleared: paths.cleared };
+    Object.assign(header, { schemaVersion: 3, pathsVersion: '1', totals: totals(data) });
+    Object.assign(data, header);
+  }
   const encoder = new TextEncoder();
   const single = JSON.stringify(data);
   if (encoder.encode(single).length <= 2 * partLimit) return [single];
@@ -52,12 +62,16 @@ export function exportCourseBackup(snapshot, course) {
     rows.push(line);
     size += bytes;
   }
-  add('header', { ...header, admission, cleared });
+  add('header', { ...header, admission, cleared, pathsCleared: paths?.cleared });
   for (const name of basicTables) for (const row of data[name]) add(name, row);
   for (const name of courseTables) for (const row of data.course[name]) add(name, row);
+  if (paths) {
+    for (const row of paths.runs) add('pathRuns',row);
+    for (const row of paths.answers) add('pathAnswers',row);
+  }
   flush();
   return parts.map(({ rowCount, body }, index) => {
-    const part = { format: 'kana-trainer', schemaVersion: 2, bundleId, part: index + 1, total: parts.length, rowCount };
+    const part = { format: 'kana-trainer', schemaVersion: header.schemaVersion, bundleId, part: index + 1, total: parts.length, rowCount };
     return JSON.stringify(part).slice(0, -1) + ',"rows":[' + body + ']}';
   });
 }
@@ -135,11 +149,17 @@ function legacyEntry([symbol, entry], index) {
   return { legacyId: index + 1, itemId: item?.item_id ?? null, symbol, expected, count, lastAnswer, questionKind, script };
 }
 
+function totals(data) {
+  return [...basicTables.map(k=>data[k]?.length),data.course?.runs.length,data.course?.answers.length,
+    data.paths?.runs.length,data.paths?.answers.length];
+}
+
 function backupSnapshot(data, warnings) {
   requireValid(data.format === 'kana-trainer' && !('bundleId' in data)
-    && (data.schemaVersion === 1 ? !('course' in data) : data.schemaVersion === 2 && data.courseVersion === '1'),
+    && (data.schemaVersion === 1 ? !('course' in data) : [2,3].includes(data.schemaVersion) && data.courseVersion === '1')
+    && (data.schemaVersion === 3 ? data.paths && data.pathsVersion === '1' : !('paths' in data)),
     '지원하지 않는 웹 백업 형식입니다.');
-  if (data.schemaVersion === 2) validateCourse(data.course);
+  if (data.schemaVersion >= 2) validateCourse(data.course);
   requireValid(typeof data.contentVersion === 'string' && typeof data.exportedAt === 'string'
     && Number.isFinite(Date.parse(data.exportedAt)) && new Date(data.exportedAt).toISOString() === data.exportedAt);
   if (data.contentVersion !== content.version) warnings.push('백업을 만든 학습 자료의 버전이 다릅니다.');
@@ -151,15 +171,17 @@ async function identifyBundle(files) {
   const error = '분할 백업이 누락되었거나 다른 묶음 또는 중복된 파일이 있습니다.';
   requireValid(files.length >= 2 && files.every(file => file.size <= partLimit), error);
   const parts = new Map(), hashes = [];
-  let bundleId;
+  let bundleId, version;
   for (const file of files) {
     const { data, hash } = await identify(file);
-    requireValid(data?.format === 'kana-trainer' && data.schemaVersion === 2
+    requireValid(data?.format === 'kana-trainer' && [2,3].includes(data.schemaVersion)
+      && (version === undefined || version === data.schemaVersion)
       && typeof data.bundleId === 'string' && /^[a-f0-9-]{36}$/.test(data.bundleId)
       && (bundleId === undefined || data.bundleId === bundleId)
       && data.total === files.length && Number.isInteger(data.part) && data.part >= 1 && data.part <= files.length
       && !parts.has(data.part) && Array.isArray(data.rows) && data.rows.length > 0 && data.rows.length === data.rowCount, error);
     bundleId = data.bundleId;
+    version = data.schemaVersion;
     parts.set(data.part, data.rows);
     hashes.push(hash);
   }
@@ -181,7 +203,12 @@ async function identifyBundle(files) {
       requireValid(!fragments.length, error);
       const [name, row] = entry;
       if (i === 1 && index === 0) {
-        requireValid(name === 'header' && row?.schemaVersion === 2, error);
+        requireValid(name === 'header' && row?.schemaVersion === version, error);
+        if (version === 3) {
+          data.pathsVersion = row.pathsVersion;
+          data.paths = { runs: [], answers: [], cleared: row.pathsCleared };
+          data.totals = row.totals;
+        }
         for (const key of ['format', 'schemaVersion', 'contentVersion', 'courseVersion', 'exportedAt', 'wrongClearedAttemptId']) {
           data[key] = row[key];
         }
@@ -189,6 +216,7 @@ async function identifyBundle(files) {
         data.course.cleared = row.cleared;
       } else if (basicTables.includes(name)) data[name].push(row);
       else if (courseTables.includes(name)) data.course[name].push(row);
+      else if (version === 3 && pathTables.includes(name)) data.paths[name === 'pathRuns'?'runs':'answers'].push(row);
       else requireValid(false, error);
     }
     parts.delete(i);
@@ -232,6 +260,11 @@ export async function parseFiles(files, { split = false } = {}) {
   const unknown = [...snapshot.attempts, ...snapshot.legacyWrong].filter(row => !itemIds.has(row.itemId));
   if (unknown.length) warnings.push('학습 자료와 연결되지 않은 기록 ' + unknown.length + '건을 원문으로 보존합니다.');
   const partial = kind === 'legacy' && parts.length === 1;
-  const extension = kind === 'backup' && data.schemaVersion === 2 ? { course: data.course } : {};
+  const extension = kind === 'backup' && data.schemaVersion >= 2 ? { course: data.course } : {};
+  if (kind === 'backup' && data.schemaVersion === 3) {
+    extension.paths = await validatePaths(data.paths,data.course);
+    requireValid(JSON.stringify(data.totals)===JSON.stringify(totals(data)),'백업 영역별 행 수를 확인하세요.');
+    if (data.paths.runs.some(r=>r.archive)) warnings.push('검증할 수 없는 버전과 그 후속 단원은 열람 전용으로 보존됩니다.');
+  }
   return { snapshot: { ...snapshot, generation: 0, revision: 0 }, fingerprint, kind, partial, warnings, ...extension };
 }

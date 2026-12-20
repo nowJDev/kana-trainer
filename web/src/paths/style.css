@@ -1,0 +1,51 @@
+/* 과정별 책갈피와 단원 목록, 루비와 모바일 가나판을 학습 노트 색상에 맞춘다. */
+.path-list { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:18px }
+.path-list article { position:relative; overflow:hidden; border-top:4px solid var(--vermilion) }
+.path-list article:nth-child(2) { border-color:var(--rule); border-top-color:var(--navy) }
+.path-list article:nth-child(3) { border-color:var(--rule); border-top-color:var(--success) }
+.path-list h2 { margin:24px 0 4px }
+.path-list .seal { margin:0; display:grid; place-items:center; width:54px; height:54px; border:2px solid; border-radius:12px;
+  font-size:30px; transform:rotate(-5deg); background:var(--peach); color:var(--action) }
+.path-list article:nth-child(2) .seal { background:var(--sky); color:var(--link) }
+.path-list article:nth-child(3) .seal { background:var(--mint); color:var(--success) }
+.path-list .primary { width:100%; margin-bottom:12px }
+.path-list progress { margin-top:22px }
+.path-unit { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; padding:12px 20px; gap:8px }
+.path-unit.current { border-left:4px solid var(--action) }
+.path-unit .actions { gap:8px }
+.path-unit b { font-size:1.1rem }
+.path-unit small { margin-top:0 }
+.paths .spread [data-c=exit] { flex-shrink:0 }
+.paths .stimulus.sentence { text-align:start; padding:0 8px; line-height:2; font-size:clamp(18px,var(--size),72px) }
+.paths .stimulus strong,.path-example strong { color:var(--action); text-decoration:underline; text-underline-offset:.18em }
+.paths ruby { ruby-position:over; white-space:normal }
+.paths rt { font-size:.5em }
+.paths .choices:has(span[lang=ja]) button span { line-height:1.55 }
+.paths .path-example { line-height:2; color:var(--ink); font-size:1.3rem }
+.paths :is(select,.choices span,button) { min-width:0; overflow-wrap:anywhere }
+.paths .course-log p { margin:8px 0; line-height:1.8 }
+.kana-pad { margin:12px 0 }
+.kana-pad summary { color:var(--link); padding:10px 0; font-weight:650 }
+.kana-pad div:not(.actions) { display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); gap:4px; margin-bottom:12px }
+.kana-pad button[lang] { background:var(--surface); border-radius:8px; border:1px solid var(--rule); font-size:1.25rem }
+.kana-pad button:hover { border-color:var(--action) }
+.paths #course-answer { position:sticky; top:0; background:var(--paper); padding:6px 0; z-index:1 }
+.paths #course-input { font-size:1.3rem }
+@media(max-width:760px) {
+  .path-list,.paths .choices { grid-template-columns:1fr }
+  .path-list article { padding:16px }
+  .path-list .seal { width:40px; height:40px; font-size:24px }
+  .path-list h2 { margin-top:10px }
+  .path-list progress { margin-top:10px }
+  .path-list p { margin:8px 0 }
+  .path-unit { padding:10px 14px }
+  .path-unit .actions { width:100% }
+  .path-unit .actions .outline { flex:1; padding-inline:6px }
+  .path-unit .back { width:100%; justify-content:start }
+  .path-banner { gap:0 }
+  .path-banner small { margin-top:0 }
+}
+@media(max-width:550px) {
+  .kana-pad div:not(.actions) { grid-template-columns:repeat(5,minmax(0,1fr)) }
+  .paths .choices button span[lang=ja] { font-size:clamp(18px,var(--size),32px) }
+}

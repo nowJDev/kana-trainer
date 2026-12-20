@@ -3,6 +3,8 @@ import { practicePool, replacementPool, scopeTitle, limited } from './life/scope
 import { beginner } from './paths.js';
 import { modes, levels, select, grade, analyze, unlocked, optionsFor, groups } from './engine.js';
 import { hub, configure, wrongView, historyView, questionView, note, resultView } from './screens.js';
+import { learning } from '../paths/records.js';
+import { pathById, sharedGoals } from '../paths/model.js';
 import { player } from './sound.js';
 import { esc } from '../ui/views.js';
 import './style.css';
@@ -34,6 +36,18 @@ export function createCourse({store,paint,guarded,confirmAction,openSection,stam
   async function refresh() {
     historyData=await store.course();
     state=analyze(historyData,day(),byId);
+    const hist=await store.paths();
+    if(hist.answers.some(a=>sharedGoals.includes(a.goal))||hist.cleared.beginner) {
+      const shared=learning(hist,historyData,day(),byId);
+      for(const goal of sharedGoals) {
+        const old=state.targets.get(goal),current=shared.targets.get(goal);
+        if(!current) continue;
+        for(const [bucket,key] of [[2,'due'],[0,'weak']]) {
+          state[key]+=Number(current.bucket===bucket&&!current.unavailable)-Number(old?.bucket===bucket&&!old.unavailable);
+        }
+        state.targets.set(goal,current);
+      }
+    }
   }
   async function open(route,sessions) {
     source=route;
@@ -41,7 +55,11 @@ export function createCourse({store,paint,guarded,confirmAction,openSection,stam
     stage=unlocked(sessions,historyData);
     if (route==='wrong/course') draw(wrongView(state));
     else if (route==='history/course') draw(historyView(historyData));
-    else draw(hub(stage,state,pool.length-catalog.length,historyData.runs.find(r=>r.mode==='daily' && r.day===day() && r.reason==='complete')));
+    else {
+      const recent=await store.recentPath(),p=pathById(recent?.courseId);
+      draw(hub(stage,state,pool.length-catalog.length,historyData.runs.find(r=>r.mode==='daily' && r.day===day() && r.reason==='complete'),
+        p&&!p.readonly?{url:'#paths/'+p.slug+'/'+recent.nodeId,title:recent.title}:null));
+    }
   }
   function showConfig(focus,notice='') {
     if (limited(config)) config.sound=false;
@@ -313,7 +331,7 @@ export function createCourse({store,paint,guarded,confirmAction,openSection,stam
       const goals=new Set([...state.targets.values()].filter(t=>t.open&&!t.unavailable&&(!filter||filter===t.miss.type)).map(t=>t.goal));
       return start({mode:'weak',goals});
     }
-    if (b==='clear') confirmAction('확장 오답을 비울까요?','확장 오답과 취약 추천을 비워요. 복습 일정과 학습 기록은 유지됩니다.',
+    if (b==='clear') confirmAction('확장 오답을 비울까요?','입문 오답과 취약 추천을 비워요. 한자·N5·N4와 공유하는 가나 뜻 오답도 함께 비워요. 복습 일정과 학습 기록은 유지됩니다.',
       'clear-course','비우기',async()=>{
         await store.clearCourse(historyData.generation,historyData.revision);
         await openSection(source,false);

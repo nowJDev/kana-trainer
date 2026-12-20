@@ -13,13 +13,15 @@ const activities = [
 const focus = ['촉음 6 · 장음 6 · 요음 4 · 탁음 4','뜻 6 · 역방향 6 · 철자 4 · 배열 4',
   '빈칸 8 · 읽기 4 · 문형 4 · 수정 4','어순 6 · 문장 뜻 6 · 정보 8','상황 8 · 응답 8 · 대화 정보 4','Lv.5~9에서 각 4문제'];
 
-export function hub(limit, facts, listening, daily) {
+export function hub(limit, facts, listening, daily, recent) {
   const review = facts.weak+facts.due;
   const eligible = limit>=5;
   return `<section class="course">
     <a href="#home" class="back">${icon('back',17)} 기본 학습</a>
     <div class="section-head"><h1>일본어 확장 학습</h1>
       <a href="#history/course">오늘 ${facts.today}문제 · 확장 기록 ${icon('next',16)}</a></div>
+    <div class="path-banner"><a href="#paths">${icon('book',19)} 한자 · N5 · N4 과정 보기 ${icon('next',16)}</a>
+      ${recent?`<a href="${esc(recent.url)}">이어하기 · ${esc(recent.title)}</a>`:'<small>자유 연습과 첫 단원 평가가 열려 있어요.</small>'}</div>
     <div class="course-panel">
       <div><h2>자유 연습</h2><p>단어·문법·회화는 생활 주제와 난이도를 골라 연습할 수 있어요.</p></div>
       <button class="outline" data-activity="custom">${icon('settings',17)} 맞춤 연습</button>
@@ -111,7 +113,9 @@ export function historyView({runs,answers}) {
     <a class="back" href="#course">확장 학습으로 ${icon('arrow')}</a></section>`;
 }
 function tabs(name) {
-  return `<div class="tabs"><a href="#${name}">기본 학습</a><a href="#${name}/course" aria-current="page">확장 학습</a></div>`;
+  return `<div class="tabs"><a href="#${name}">기본 학습</a><a href="#${name}/course" aria-current="page">확장 학습</a></div>
+    <div class="path-filter" role="group" aria-label="과정 선택"><a href="#paths/${name}">전체</a><b>입문</b>
+      ${['kanji','n5','n4'].map((p,i)=>`<a href="#paths/${name}/${p}">${['한자','N5','N4'][i]}</a>`).join('')}</div>`;
 }
 export function wrongView(facts,filter='') {
   const rows=[...facts.targets.values()].filter(t=>t.errors).sort((a,b)=>b.errors-a.errors);

@@ -3,6 +3,7 @@ import data from '../data/content.json' with { type: 'json' };
 import { unlocked, wrongRows } from '../core/stats.js';
 import { preference } from './theme.js';
 import { icon } from './icons.js';
+import { comparison } from '../paths/model.js';
 import { esc } from './views.js';
 
 const tabs = {hiragana:'히라가나', katakana:'가타카나', particle:'조사와 문형', original:'원문'};
@@ -95,7 +96,7 @@ export function settings(font, blocked) {
     <h2>학습 기록 관리</h2><div class="box pad">
     <p>기록은 이 기기의 현재 브라우저에 저장돼요. 기기를 바꾸거나 사이트 데이터를 지우기 전에 백업하세요.</p>
     <button class="primary" id="backup-all" ${blocked?'disabled':''}>${icon('backup')} 전체 백업 저장</button>
-    <div id="parts"></div><small>기본 학습과 확장 학습을 함께 저장합니다. 32 MiB를 넘으면 나눠 저장해요.</small>
+    <div id="parts"></div><small>기본·입문·한자·N5·N4 기록을 함께 저장합니다. 32 MiB를 넘으면 나눠 저장해요.</small>
     <button class="outline" id="backup" ${blocked?'disabled':''}>${icon('backup')} 기본 학습 JSON 백업 저장 · 확장 제외</button>
     <small>파일에는 제출한 답안이 들어 있습니다. 안전한 곳에 보관하세요.</small><hr>
     <h3>기록 가져오기</h3>
@@ -103,7 +104,7 @@ export function settings(font, blocked) {
     <label class="outline file">${icon('import')} 파일 선택<input type="file" id="files" accept=".db,.json,.sqlite,.sqlite3" multiple ${blocked?'disabled':''}></label>
     <small>최대 32 MiB · 기기 안에서만 처리합니다.</small>
     <label class="outline file">${icon('import')} 분할 백업 전체 선택<input type="file" id="split-files" accept=".json" multiple ${blocked?'disabled':''}></label>
-    <p class="caution">전체 백업은 두 영역을 교체합니다. Windows 기록과 이전 백업은 기본 학습만 교체해요.</p>
+    <p class="caution">전체 v3는 기본·입문·한자·N5·N4, v2는 기본과 입문을 교체해요. Windows와 v1은 기본만 바꿔요.</p>
     <div id="import-preview" aria-live="polite"></div></div></section>`;
 }
 
@@ -111,19 +112,21 @@ export function hasRecords(s) {
   return !!(s.sessions.length || s.attempts.length || s.legacyWrong.length);
 }
 
-export function compare(current, parsed, course) {
+export function compare(current, parsed, course, paths) {
   const fields = s => [s.sessions.length, s.attempts.length, s.legacyWrong.reduce((a,i)=>a+i.count,0),
     wrongRows(s,{questionKind:'reading'}).length,...['hiragana','katakana'].map(k=>'Lv. '+unlocked(s.sessions,k))];
   const before = fields(current);
   const after = fields(parsed.snapshot);
-  const populated = hasRecords(current) || !!(parsed.course && course?.runs.length);
-  const disabled = populated && (parsed.partial || (!hasRecords(parsed.snapshot) && !parsed.course?.runs.length));
+  const populated = hasRecords(current) || !!(parsed.course && course?.runs.length || parsed.paths && paths?.runs.length);
+  const disabled = populated && (parsed.partial || (!hasRecords(parsed.snapshot) && !parsed.course?.runs.length && !parsed.paths?.runs.length));
   return `<hr><h3>가져오기 미리보기</h3><table><thead><tr><th>항목</th><th>현재</th><th>교체 후</th></tr></thead>
     <tbody>${['완료한 학습','제출 답안','날짜 없는 오답','읽기 복습','히라가나','가타카나'].map((name,i)=>
       `<tr><th>${name}</th><td>${before[i]}</td><td>${after[i]}</td></tr>`).join('')}
-      ${course?`<tr><th>확장 회차</th><td>${course.runs.length}</td><td>${(parsed.course??course).runs.length}</td></tr>
-      <tr><th>확장 답안</th><td>${course.answers.length}</td><td>${(parsed.course??course).answers.length}</td></tr>`:''}</tbody></table>
-      <p>${parsed.course?'기본과 확장 기록을 함께 교체합니다.':'확장 기록은 그대로 유지됩니다.'}</p>
+      ${course?`<tr><th>입문 회차</th><td>${course.runs.length}</td><td>${(parsed.course??course).runs.length}</td></tr>
+      <tr><th>입문 답안</th><td>${course.answers.length}</td><td>${(parsed.course??course).answers.length}</td></tr>`:''}
+      ${paths?comparison(paths,parsed.paths).map(({name,current,next})=>`<tr><th>${name} 회차</th><td>${current.runs}</td><td>${next.runs}</td></tr>
+      <tr><th>${name} 답안</th><td>${current.answers}</td><td>${next.answers}</td></tr>`).join(''):''}</tbody></table>
+      <p>${parsed.paths?'기본·입문·한자·N5·N4를 모두 교체합니다.':parsed.course?'기본·입문만 교체하고 한자·N5·N4를 유지합니다.':'확장 기록은 그대로 유지됩니다.'}</p>
       <div id="restore-parts"></div>
     ${parsed.warnings.map(w=>`<p>${esc(w)}</p>`).join('')}
     ${disabled?'<p role="alert">기존 기록이 있어 빈 파일이나 구형 JSON 한 종류만으로 교체할 수 없습니다.</p>': populated?

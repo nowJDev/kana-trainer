@@ -1,5 +1,8 @@
 // 학습 화면 전환과 답안 저장, 질문 및 백업 복원을 연결한다.
 import { selectTheme } from './ui/theme.js';
+import { rebase } from './storage/path-db.js';
+import { comparison } from './paths/model.js';
+import { learning } from './paths/records.js';
 import { openStore } from './storage/db.js';
 import { parseFiles, exportBackup, exportCourseBackup } from './import/files.js';
 import { ask } from './chat/ask.js';
@@ -68,7 +71,8 @@ function paint(html, focus = true) {
 async function openSection(key, push = true, restoreScroll = null) {
   course?.stop();
   course=null;
-  const extension=['course','history/course','wrong/course'].includes(key);
+  const pathRoute=/^paths(?:\/|$)/.test(key);
+  const extension=pathRoute||['course','history/course','wrong/course'].includes(key);
   const base = key.split('/')[0];
   section = Object.hasOwn(view.names,base) ? base : 'home';
   const {tab,area} = library.route(key);
@@ -102,7 +106,8 @@ async function openSection(key, push = true, restoreScroll = null) {
   }
   if (extension && !failure) {
     try {
-      const {createCourse}=await import('./course/app.js');
+      const {createCourse}=pathRoute?await import('./paths/trainer.js'):await import('./course/app.js');
+      setStatus('');
       course=createCourse({store,paint,guarded,confirmAction,openSection,stamp,setStatus});
       await course.open(route,snapshot.sessions);
       ready();
@@ -275,11 +280,11 @@ function download(json,label) {
   setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 }
 
-function saveAll(base,extra,target,done) {
-  const files=exportCourseBackup(base,extra);
+function saveAll(base,extra,paths,target,done) {
+  const files=exportCourseBackup(base,extra,paths);
   target.replaceChildren();
   if (files.length===1) {
-    download(files[0],'full-v2');
+    download(files[0],'full-v3');
     done?.();
     return;
   }
@@ -300,13 +305,23 @@ function saveAll(base,extra,target,done) {
 }
 
 async function previewBackup(parsed,target) {
-  const [current,extra]=await Promise.all([store.snapshot(),store.course()]);
-  if (current.generation!==extra.generation || current.revision!==extra.revision)
+  const [current,extra,paths]=await Promise.all([store.snapshot(),store.course(),store.paths()]);
+  if (current.revision!==paths.revision || current.generation!==extra.generation || current.revision!==extra.revision)
     throw new Error('다른 탭에서 학습 기록이 변경되었어요. 파일을 다시 선택해 주세요.');
-  const empty=parsed.course && (library.hasRecords(current) && !library.hasRecords(parsed.snapshot) ? '기본 학습'
-    : extra.runs.length && !parsed.course.runs.length ? '확장 학습' : '');
-  preview={parsed,current,extra,empty};
-  target.innerHTML=library.compare(current,parsed,extra);
+  const empty=parsed.course && [
+    library.hasRecords(current) && !library.hasRecords(parsed.snapshot) && '기본 학습',
+    extra.runs.length && !parsed.course.runs.length && '입문',
+    ...comparison(paths,parsed.paths).filter(r=>r.empty).map(r=>r.name),
+  ].filter(Boolean).join(', ');
+  preview={parsed,current,extra,paths,empty};
+  target.innerHTML=library.compare(current,parsed,extra,paths);
+  if(parsed.course && !parsed.paths && paths.runs.length) {
+    const day=stamp(new Date()).slice(0,10);
+    const due=(h,b)=>[...learning(h,b,day).targets.values()].filter(t=>t.next<=day).length;
+    const note=document.createElement('p');
+    note.textContent='단원 복습 예정 '+due(paths,extra)+'개 → '+due(rebase(paths,parsed.course),parsed.course)+'개';
+    target.prepend(note);
+  }
 }
 
 async function loadFiles(input) {
@@ -362,7 +377,10 @@ async function handle(button) {
       await startRun(lastResult.selected,Number(button.dataset.next)||lastResult.level);
       break;
     case 'exit': navigate(section); break;
-    case 'retry': await openSection(route,false); break;
+    case 'retry':
+      if (route.startsWith('paths')) location.reload();
+      else await openSection(route,false);
+      break;
     case 'resubmit': await submit(pending); break;
     case 'clear':
       confirmAction('오답을 초기화할까요?', '오답 목록과 복습 대상이 비워집니다. 제출 통계와 학습 기록은 남습니다.',
@@ -373,12 +391,12 @@ async function handle(button) {
       break;
     case 'backup': download(exportBackup(await store.snapshot()),'basic-v1'); break;
     case 'backup-all': {
-      const [base,extra]=await Promise.all([store.snapshot(),store.course()]);
-      saveAll(base,extra,$('#parts'));
+      const [base,extra,paths]=await Promise.all([store.snapshot(),store.course(),store.paths()]);
+      saveAll(base,extra,paths,$('#parts'));
       break;
     }
     case 'before-restore':
-      saveAll(preview.current,preview.extra,$('#restore-parts'),()=>{
+      saveAll(preview.current,preview.extra,preview.paths,$('#restore-parts'),()=>{
         $('#restore').disabled=false;
         button.textContent='백업 다시 저장';
       });
@@ -389,7 +407,7 @@ async function handle(button) {
       break;
     case 'restore':
       confirmAction('기록을 가져올까요?',preview.parsed.course
-        ? '백업 파일을 저장했는지 확인하세요. 기본과 확장 기록이 모두 교체됩니다.'
+        ? preview.parsed.paths?'기본·입문·한자·N5·N4 기록을 모두 교체합니다.':'기본과 입문 기록을 교체하고 단원 기록은 유지합니다.'
         : '기본 기록을 교체합니다. 확장 기록은 유지됩니다.',
       'confirm-restore','가져오기',async()=>{
         if (preview.empty) {
@@ -401,7 +419,11 @@ async function handle(button) {
   }
 }
 
-async function restoreBackup() {
+async function restoreBackup(confirmArchive=false) {
+  if(!confirmArchive && preview.parsed.paths?.runs.some(r=>r.archive)) {
+    return confirmAction('열람 전용으로 보존할까요?','판정 자료가 없는 회차와 의존하는 단원은 복습과 통과에 반영하지 않아요.',
+      'confirm-archive','보존하고 가져오기',()=>restoreBackup(true));
+  }
   const {parsed,current} = preview;
   const target = $('#import-preview');
   target.inert = true;
@@ -409,7 +431,7 @@ async function restoreBackup() {
   note.setAttribute('role','status');
   note.textContent = '기록을 저장하고 있어요. 완료될 때까지 이 탭을 열어 두세요.';
   target.before(note);
-  try { await store.restore(parsed,current.generation,current.revision,{confirmEmpty:!!preview.empty}); }
+  try { await store.restore(parsed,current.generation,current.revision,{confirmEmpty:!!preview.empty,confirmArchive}); }
   catch (error) {
     if (error.code!=='CONFLICT') throw error;
     // 이전 비교표와 백업 권한을 폐기하고 새 스냅샷을 기준으로 재확인한다.
@@ -435,7 +457,7 @@ document.addEventListener('click', event => {
     return;
   }
   const button = event.target.closest('main button:not([type=submit])');
-  if (!button || button.form || event.detail>1 && (button.dataset.pick || course?.active)) return;
+  if (!button || button.form || event.detail>1 && (button.dataset.pick || course?.active && !button.hasAttribute('data-kana'))) return;
   guarded(()=>handle(button));
 });
 app.addEventListener('input', event=>{
@@ -447,7 +469,10 @@ app.addEventListener('input', event=>{
 app.addEventListener('change',event=>{
   if (event.target.id==='jump' && !busy) navigate('reference/'+event.target.dataset.script+'/'+event.target.value);
   if (event.target.name==='theme') selectTheme(event.target.value);
-  if (course) course.change(event.target);
+  if (course && !busy) {
+    if (event.target.id==='path-unit') guarded(()=>course.change(event.target));
+    else course.change(event.target);
+  }
   if (['files','split-files'].includes(event.target.id)) guarded(()=>loadFiles(event.target));
 });
 app.addEventListener('submit',event=>{
@@ -457,6 +482,7 @@ app.addEventListener('submit',event=>{
   if (event.target.id==='ask') guarded(()=>askQuestion($('#question').value));
 });
 document.addEventListener('keydown',event=>{
+  if (course?.active && course.composing?.(event)) return;
   if (event.isComposing || event.keyCode===229 || event.repeat && event.key==='Enter') {
     if (event.key==='Enter') event.preventDefault();
     return;

@@ -30,7 +30,7 @@ jobs:
         run: |
           test -s web/dist/licenses.txt
           test -s web/dist/index.html
-          test -z "$(find web/dist -type f ! -name '*.html' ! -name '*.txt' ! -name '*.svg' ! -name '*.css' ! -name '*.js' ! -name '*.woff2' ! -name '*.wasm' ! -path 'web/dist/audio/v1/*.mp3' -print -quit)"
+          test -z "$(find web/dist -type f ! -name '*.html' ! -name '*.txt' ! -name '*.svg' ! -name '*.css' ! -name '*.js' ! -name '*.woff2' ! -name '*.wasm' ! -path 'web/dist/audio/v1/*.mp3' ! -path 'web/dist/audio/paths/*.mp3' -print -quit)"
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: web/dist

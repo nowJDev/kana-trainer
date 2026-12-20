@@ -1,5 +1,11 @@
 # 설계 진행 체크리스트.
 
+## C안 생활 한자와 급수별 학습.
+
+- [x] [설계](superpowers/specs/2026-12-20-paths-design.md)와 [구현 계획](superpowers/plans/2026-12-20-paths.md)에 따른 독립 진도 및 가나 입력.
+- [x] 35단원·70세트와 다른 문맥의 연습 연결, [원고별 독립 검수](reviews/2026-12-20-paths.csv).
+- [x] 이전 버전 이력과 전체 v3의 원자적 복원, 복구용 빌드와 [회귀 검사](reviews/2026-12-20-paths.md).
+
 ## B안 생활 학습 장기 목표.
 
 - [x] [생활 학습 설계](superpowers/specs/2026-12-20-life-design.md)와 [구현 계획](superpowers/plans/2026-12-20-life.md), 주제·난이도 120칸의 [공개 장부](reviews/2026-12-20-life.csv) 대조.

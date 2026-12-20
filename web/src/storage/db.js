@@ -4,8 +4,12 @@ import { validateAttempt, validateSession, validateSnapshot } from './records.js
 import { courseMethods, courseStores, createCourse, replaceCourse } from './course-db.js';
 import { validateCourse } from './course-records.js';
 
+import {createPaths, pathMethods, pathStores, readPaths, rebase, replacePaths} from './path-db.js';
+import {comparison} from '../paths/model.js';
+import {validatePaths} from '../paths/records.js';
+
 const collections = ['attempts', 'sessions', 'legacyWrong'];
-const storeNames = [...collections, 'meta', 'archive', ...courseStores];
+const storeNames = [...collections, 'meta', 'archive', ...courseStores, ...pathStores];
 const batchSize = 500;
 
 // 복원한 묶음에서도 기존 고유 인덱스와 같은 기준으로 중복을 검사한다.
@@ -46,7 +50,7 @@ export async function openStore() {
   return new Promise((resolve, reject) => {
     let request;
     try {
-      request = indexedDB.open('kana-trainer', 3);
+      request = indexedDB.open('kana-trainer', 4);
     } catch {
       reject(new Error('브라우저에서 학습 기록 저장을 허용하고 다시 시도하세요.'));
       return;
@@ -59,7 +63,8 @@ export async function openStore() {
         const archive = db.createObjectStore('archive', { keyPath: ['name', 'first'] });
         archive.createIndex('lookup', 'keys', { multiEntry: true, unique: true });
       }
-      createCourse(db);
+      if (event.oldVersion < 3) createCourse(db);
+      if (event.oldVersion < 4) createPaths(db);
     };
     request.onblocked = () => {
       blocked = true;
@@ -136,6 +141,7 @@ function storeFor(db) {
 
   return {
     close: () => db.close(),
+    ...pathMethods(read, action => transact(db, 'readonly', action), change),
     ...courseMethods(read, action => transact(db, 'readonly', action), change),
     snapshot: () => transact(db, 'readonly', async (stores, state) => {
       const [attempts, sessions, legacyWrong, batches] = await Promise.all(
@@ -188,33 +194,46 @@ function storeFor(db) {
       archive.delete(IDBKeyRange.bound(['legacyWrong', 0], ['legacyWrong', Number.MAX_SAFE_INTEGER]));
     }),
 
-    restore: (parsed, generation, revision, { confirmEmpty = false } = {}) => change({ generation, revision }, async (stores, state) => {
-      const { snapshot, fingerprint, kind, partial, course } = parsed;
-      validateSnapshot(snapshot);
-      if (course !== undefined) validateCourse(course);
-      if (kind !== 'backup' && fingerprint === state.fingerprint) {
-        throw new Error('이미 가져온 파일입니다.');
+    async restore(parsed, generation, revision, { confirmEmpty = false, confirmArchive = false } = {}) {
+      if (parsed.paths) {
+        parsed = structuredClone(parsed);
+        await validatePaths(parsed.paths, parsed.course);
+        if (!confirmArchive && parsed.paths.runs.some(r => r.archive)) throw new Error('열람 전용 보존 확인이 필요합니다.');
       }
-      const counts = await Promise.all(collections.map(name => read(stores[name].count())));
-      const hasBasic = counts.some(Boolean);
-      const emptyBasic = !collections.some(name => snapshot[name].length);
-      if (hasBasic && partial) throw new Error('기존 기록을 교체하려면 구형 JSON 두 파일을 함께 선택하세요.');
-      if (course) {
-        const hasCourse = await read(stores.courseRuns.count()) > 0;
-        const emptyCourse = !course.runs.length;
-        if ((hasBasic || hasCourse) && emptyBasic && emptyCourse) throw new Error('빈 기록으로 교체할 수 없습니다.');
-        if ((hasBasic && emptyBasic || hasCourse && emptyCourse) && confirmEmpty !== true) {
-          throw new Error('빈 영역으로 기존 기록을 지우려면 별도 확인이 필요합니다.');
+      return change({ generation, revision }, async (stores, state) => {
+        const { snapshot, fingerprint, kind, partial, course, paths } = parsed;
+        validateSnapshot(snapshot);
+        if (course !== undefined) validateCourse(course);
+        if (kind !== 'backup' && fingerprint === state.fingerprint) {
+          throw new Error('이미 가져온 파일입니다.');
         }
-        replaceCourse(stores, state, course, batchSize);
-      } else if (hasBasic && emptyBasic) {
-        throw new Error('빈 기록으로 교체할 수 없습니다.');
-      }
-      stores.archive.clear();
-      for (const name of collections) replaceRows(stores[name], stores.archive, snapshot[name]);
-      state.generation++;
-      state.wrongClearedAttemptId = snapshot.wrongClearedAttemptId;
-      if (kind !== 'backup') state.fingerprint = fingerprint;
-    }),
+        const counts = await Promise.all(collections.map(name => read(stores[name].count())));
+        const hasBasic = counts.some(Boolean);
+        const emptyBasic = !collections.some(name => snapshot[name].length);
+        if (hasBasic && partial) throw new Error('기존 기록을 교체하려면 구형 JSON 두 파일을 함께 선택하세요.');
+        if (course) {
+          const hasCourse = await read(stores.courseRuns.count()) > 0;
+          const emptyCourse = !course.runs.length;
+          const current = paths && { runs: await read(stores.pathRuns.getAll()) };
+          const hasPaths = current?.runs.length;
+          const lostPath = current && comparison(current, paths).some(row => row.empty);
+          const emptyPaths = !paths?.runs.length;
+          if ((hasBasic || hasCourse || hasPaths) && emptyBasic && emptyCourse && emptyPaths) throw new Error('빈 기록으로 교체할 수 없습니다.');
+          if ((hasBasic && emptyBasic || hasCourse && emptyCourse || lostPath) && confirmEmpty !== true) {
+            throw new Error('빈 영역으로 기존 기록을 지우려면 별도 확인이 필요합니다.');
+          }
+          const next = paths ?? rebase(await readPaths(read, stores, state), course);
+          replaceCourse(stores, state, course, batchSize);
+          replacePaths(stores, state, next, course);
+        } else if (hasBasic && emptyBasic) {
+          throw new Error('빈 기록으로 교체할 수 없습니다.');
+        }
+        stores.archive.clear();
+        for (const name of collections) replaceRows(stores[name], stores.archive, snapshot[name]);
+        state.generation++;
+        state.wrongClearedAttemptId = snapshot.wrongClearedAttemptId;
+        if (kind !== 'backup') state.fingerprint = fingerprint;
+      });
+    },
   };
 }

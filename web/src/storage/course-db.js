@@ -154,6 +154,7 @@ export function courseMethods(read, query, change) {
     clearCourse: (generation, revision) => change({ generation, revision }, async ({ courseAnswers }, state) => {
       const last = await read(courseAnswers.openKeyCursor(null, 'prev'));
       state.courseCleared = last?.key ?? 0;
+      state.pathsCleared = {...state.pathsCleared,shared:state.pathSeq??0,beginner:state.courseCleared};
     }),
   };
 }

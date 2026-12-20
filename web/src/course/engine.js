@@ -1,4 +1,5 @@
 // 공통 단계와 개인별 복습 일정, 중복 없는 출제 및 입력 판정을 담당한다.
+export const sharedGoals=['word:せんせい:1:meaning','word:がっこう:1:meaning'];
 const intervals = [1,3,7,14,30];
 export const pass = correct => correct >= 16;
 export const levels = ['소리와 표기','생활 단어','조사와 문형','짧은 글','생활 회화','종합'];
@@ -29,6 +30,10 @@ function advance(day,days) {
 }
 
 export function updateSchedule(t,date,independent) {
+  if (sharedGoals.includes(t.goal)) {
+    if (t.lastDay>date) date=t.lastDay;
+    t.lastDay=date;
+  }
   if (!independent || date>=t.next) {
     t.stage = independent ? Math.min(4,t.stage+1) : -1;
     t.next = advance(date,intervals[t.stage]??1);

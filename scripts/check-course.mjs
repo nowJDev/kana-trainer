@@ -92,7 +92,7 @@ try {
   const [dl]=await Promise.all([page.waitForEvent('download'),click('#backup-all')]);
   const data=await readFile(await dl.path());
   const saved=JSON.parse(data);
-  assert.equal(saved.schemaVersion,2);
+  assert.equal(saved.schemaVersion,3);
   assert.equal(saved.course.answers.length,11);
   await page.setInputFiles('#files',{name:'full.json',mimeType:'application/json',buffer:data});
   await click('#before-restore');
