@@ -137,7 +137,6 @@ async function submit(value) {
     const oldLevel = unlocked(snapshot.sessions,session.script);
     const newLevel = unlocked([...snapshot.sessions,session],session.script);
     paint(view.result(lastResult, newLevel>oldLevel ? newLevel : null));
-    snapshot = await store.snapshot();
   } else {
     // 모바일 키보드가 매 문제마다 닫히지 않도록 기존 입력 요소와 폼을 유지한다.
     const next = view.quiz(run);
