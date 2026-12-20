@@ -108,6 +108,9 @@ export function parse(message, today) {
   if (/삭제|지워|초기화|수정|저장해|실행해|다운로드|설치해|만들어|지어|그려|작문|생성|주식|환율|날씨|기온|맛집|뉴스|여행\s*추천|코드\s*작성|sql/.test(text)) {
     return { code: 'UNKNOWN', error: '등록된 학습 자료와 내 학습 기록만 조회할 수 있습니다.' };
   }
+  if (/확장|공통\s*(?:과정|도전)|종합\s*평가|생존|자유\s*연습|오늘의\s*문제|시간\s*도전|약점\s*복습|맞춤\s*연습|(?:lv\.?|레벨)\s*(?:[5-9]|10)\b|(?:[5-9]|10)\s*(?:레벨|단계)|(?:듣기|회화|독해).*(?:오답|통계|기록|정답률|성적|점수|학습량|몇\s*문제)/.test(text)) {
+    return { code:'INVALID_CONDITION', error:'확장 학습은 학습 기록과 오답 노트의 ‘확장 학습’ 탭에서 확인해 주세요.' };
+  }
   const scripts = Object.keys(scriptLabels).filter(s => text.includes(s) || text.includes(scriptLabels[s]));
   if (scripts.length > 1) return { code: 'AMBIGUOUS', error: '히라가나와 가타카나 중 하나를 지정해 주세요.' };
   // 비교의 후보 버튼은 항목마다 종류를 따로 표시한다. 예: 「조사 は」와 「わ」.
